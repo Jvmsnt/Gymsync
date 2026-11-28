@@ -263,60 +263,55 @@ public final class GymsyncServer {
             if ("/api/staff".equals(path)) {
                 if ("GET".equals(method)) {
                     List<String> items = new ArrayList<>();
-                    for (gymsyncapp.User u : repo.getAllUsers()) items.add(userJson(u));
+                    for (gymsyncapp.User u : repo.getAllUsers()) {
+                        if ("Member".equalsIgnoreCase(u.role)) continue;
+                        items.add(userJson(u));
+                    }
                     sendJson(ex, 200, obj("users", arr(items)));
                     return;
                 }
                 if ("POST".equals(method)) {
                     Map<String, String> b = parseFlatJson(readBody(ex));
-                    String un = b.getOrDefault("username", "").trim();
-                    String pw = b.getOrDefault("password", "").trim();
-                    String fn = b.getOrDefault("firstName", "").trim();
-                    String ln = b.getOrDefault("lastName", "").trim();
-                    String ct = b.getOrDefault("contactNo", "").trim();
-                    if (un.isEmpty() || fn.isEmpty() || ln.isEmpty() || ct.isEmpty() || "09".equals(ct)) {
-                        sendError(ex, 400, "Username, First Name, Last Name, and Contact No. are required.");
-                        return;
-                    }
-                    if (pw.length() < 4) { sendError(ex, 400, "Password must be at least 4 characters."); return; }
-                    if (repo.usernameExists(un, 0)) { sendError(ex, 400, "Username already exists."); return; }
-                    String requestedRole = b.getOrDefault("role", "Staff").trim();
-                    String normalizedRole;
-                    if ("Admin".equalsIgnoreCase(requestedRole)) normalizedRole = "Admin";
-                    else if ("Staff".equalsIgnoreCase(requestedRole)) normalizedRole = "Staff";
-                    else { sendError(ex, 400, "Operator role must be Admin or Staff."); return; }
-                    gymsyncapp.User u = new gymsyncapp.User();
-                    u.username = un;
-                    u.role = normalizedRole;
-                    u.firstName = fn;
-                    u.lastName = ln;
-                    u.contactNo = ct;
+                    String err = validateOperator(b, true, 0);
+                    if (err != null) { sendError(ex, 400, err); return; }
+                    gymsyncapp.User u = applyOperatorFields(new gymsyncapp.User(), b);
                     u.dateRegistered = LocalDate.now();
-                    repo.saveUser(u, pw);
+                    repo.saveUser(u, b.getOrDefault("password", "").trim());
                     sendJson(ex, 201, obj("user", userJson(u)));
                     return;
                 }
             }
 
-            if (path.startsWith("/api/staff/") && "DELETE".equals(method)) {
+            if (path.startsWith("/api/staff/")) {
                 int id = parsePositiveInt(path.substring("/api/staff/".length()), "user ID");
                 gymsyncapp.User target = findUser(id);
                 if (target == null || "Member".equalsIgnoreCase(target.role)) {
                     sendError(ex, 404, "Operator account not found.");
                     return;
                 }
-                if ("Admin".equalsIgnoreCase(target.role)) {
-                    long adminCount = repo.getAllUsers().stream()
-                            .filter(u -> "Admin".equalsIgnoreCase(u.role))
-                            .count();
-                    if (adminCount <= 1) {
+                if ("PUT".equals(method)) {
+                    Map<String, String> b = parseFlatJson(readBody(ex));
+                    String err = validateOperator(b, false, id);
+                    if (err != null) { sendError(ex, 400, err); return; }
+                    String nextRole = normalizeOperatorRole(b.getOrDefault("role", target.role));
+                    if ("Admin".equalsIgnoreCase(target.role) && !"Admin".equalsIgnoreCase(nextRole) && countAdmins() <= 1) {
+                        sendError(ex, 400, "Cannot demote the last Admin account.");
+                        return;
+                    }
+                    applyOperatorFields(target, b);
+                    repo.saveUser(target, b.getOrDefault("password", "").trim());
+                    sendJson(ex, 200, obj("user", userJson(target)));
+                    return;
+                }
+                if ("DELETE".equals(method)) {
+                    if ("Admin".equalsIgnoreCase(target.role) && countAdmins() <= 1) {
                         sendError(ex, 400, "Cannot delete the last Admin account.");
                         return;
                     }
+                    repo.deleteUser(id);
+                    sendJson(ex, 200, obj("deleted", true));
+                    return;
                 }
-                repo.deleteUser(id);
-                sendJson(ex, 200, obj("deleted", true));
-                return;
             }
 
             if ("/api/exercises".equals(path)) {
@@ -724,6 +719,50 @@ public final class GymsyncServer {
         u.emergencyContactNo = b.getOrDefault("emergencyContactNo", "").trim();
         String level = normalizeFitnessLevel(b.getOrDefault("fitnessLevel", "Beginner"));
         u.fitnessLevel = level != null ? level : "Beginner";
+        return u;
+    }
+
+    private long countAdmins() {
+        return repo.getAllUsers().stream()
+                .filter(u -> "Admin".equalsIgnoreCase(u.role))
+                .count();
+    }
+
+    private static String normalizeOperatorRole(String raw) {
+        String val = raw == null ? "" : raw.trim();
+        if ("Admin".equalsIgnoreCase(val)) return "Admin";
+        if ("Staff".equalsIgnoreCase(val)) return "Staff";
+        return null;
+    }
+
+    private String validateOperator(Map<String, String> b, boolean isNew, int excludeId) {
+        String un = b.getOrDefault("username", "").trim();
+        String pw = b.getOrDefault("password", "").trim();
+        String fn = b.getOrDefault("firstName", "").trim();
+        String ln = b.getOrDefault("lastName", "").trim();
+        String ct = b.getOrDefault("contactNo", "").trim();
+        if (un.isEmpty() || fn.isEmpty() || ln.isEmpty() || ct.isEmpty() || "09".equals(ct)) {
+            return "Username, First Name, Last Name, and Contact No. are required.";
+        }
+        if ((isNew || !pw.isEmpty()) && pw.length() < 4) {
+            return "Password must be at least 4 characters.";
+        }
+        if (repo.usernameExists(un, excludeId)) {
+            return "Username already exists.";
+        }
+        if (normalizeOperatorRole(b.getOrDefault("role", "Staff")) == null) {
+            return "Operator role must be Admin or Staff.";
+        }
+        return null;
+    }
+
+    private gymsyncapp.User applyOperatorFields(gymsyncapp.User u, Map<String, String> b) {
+        String normalizedRole = normalizeOperatorRole(b.getOrDefault("role", "Staff"));
+        u.username = b.getOrDefault("username", "").trim();
+        u.role = normalizedRole != null ? normalizedRole : "Staff";
+        u.firstName = b.getOrDefault("firstName", "").trim();
+        u.lastName = b.getOrDefault("lastName", "").trim();
+        u.contactNo = b.getOrDefault("contactNo", "").trim();
         return u;
     }
 

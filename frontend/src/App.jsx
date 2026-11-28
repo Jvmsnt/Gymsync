@@ -62,6 +62,7 @@ import { DotPattern } from '@/components/ui/dot-pattern'
 import { Spotlight } from '@/components/ui/spotlight'
 import { BorderBeam } from '@/components/ui/border-beam'
 import { BaseActionMenu, StudioSwitch } from '@/components/BaseControls'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { MemberDrawer } from '@/components/MemberDrawer'
 import { CommandMenu } from '@/components/CommandMenu'
 import { OverviewBento } from '@/components/OverviewBento'
@@ -101,6 +102,7 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false)
   const [memberModalOpen, setMemberModalOpen] = useState(false)
   const [editingMember, setEditingMember] = useState(null)
+  const [memberToDelete, setMemberToDelete] = useState(null)
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
@@ -146,7 +148,6 @@ export default function App() {
   }
 
   const deleteMember = async (m) => {
-    if (!window.confirm(`Delete member ${m.fullName} (#${m.userId}) and all associated records?`)) return
     try {
       await api(`/api/members/${m.userId}`, { method: 'DELETE' })
       toast.success(`Removed ${m.fullName} from roster`)
@@ -490,7 +491,20 @@ export default function App() {
             setEditingMember(m)
             setMemberModalOpen(true)
           }}
-          onDelete={deleteMember}
+          onDelete={(m) => setMemberToDelete(m)}
+        />
+
+        <ConfirmDialog
+          open={!!memberToDelete}
+          onOpenChange={(open) => !open && setMemberToDelete(null)}
+          title="Remove Member Record"
+          description={
+            memberToDelete
+              ? `Permanently delete ${memberToDelete.fullName} (#${String(memberToDelete.userId).padStart(4, '0')}) and all membership cycles and workout plans? This cannot be undone.`
+              : ''
+          }
+          confirmLabel="Remove Member"
+          onConfirm={() => memberToDelete && deleteMember(memberToDelete)}
         />
 
         {/* cmdk Ctrl+K Command Palette */}
@@ -1389,24 +1403,14 @@ function WorkoutCoachView({ members }) {
         }}
       />
 
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent className="sm:max-w-md bg-card border-input">
-          <DialogHeader>
-            <DialogTitle>Delete Workout Plan</DialogTitle>
-            <DialogDescription>
-              Remove Plan #{activePlan?.workoutPlanId} ({activePlan?.goal}) from {selectedMember?.fullName || 'this athlete'}? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDeleteDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="button" variant="destructive" onClick={deletePlan} className="cursor-pointer active:scale-[0.97]">
-              Delete Plan
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        title="Delete Workout Plan"
+        description={`Remove Plan #${activePlan?.workoutPlanId} (${activePlan?.goal}) from ${selectedMember?.fullName || 'this athlete'}? This cannot be undone.`}
+        confirmLabel="Delete Plan"
+        onConfirm={deletePlan}
+      />
     </div>
   )
 }
@@ -1636,11 +1640,16 @@ function ExerciseLibraryView() {
   const [selectedId, setSelectedId] = useState(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [exerciseToDelete, setExerciseToDelete] = useState(null)
 
   const load = async () => {
-    const data = await api('/api/exercises')
-    setExercises(data.exercises || [])
-    if (!selectedId && data.exercises?.length) setSelectedId(data.exercises[0].exerciseId)
+    try {
+      const data = await api('/api/exercises')
+      setExercises(data.exercises || [])
+      if (!selectedId && data.exercises?.length) setSelectedId(data.exercises[0].exerciseId)
+    } catch (e) {
+      toast.error(e.message)
+    }
   }
 
   useEffect(() => {
@@ -1657,7 +1666,6 @@ function ExerciseLibraryView() {
   const selected = filtered.find((e) => e.exerciseId === selectedId) || filtered[0] || null
 
   const remove = async (ex) => {
-    if (!window.confirm(`Delete exercise '${ex.name}'?`)) return
     try {
       await api(`/api/exercises/${ex.exerciseId}`, { method: 'DELETE' })
       toast.success(`Deleted ${ex.name}`)
@@ -1693,7 +1701,7 @@ function ExerciseLibraryView() {
             variant="ghost"
             size="sm"
             disabled={!selected}
-            onClick={() => selected && remove(selected)}
+            onClick={() => selected && setExerciseToDelete(selected)}
             className="bg-[#FF5C7A]/10 text-[#FF5C7A] hover:bg-[#FF5C7A]/20 hover:text-[#FF5C7A]"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -1760,6 +1768,19 @@ function ExerciseLibraryView() {
       </div>
 
       <ExerciseModal open={modalOpen} exercise={editing} onClose={() => setModalOpen(false)} onSaved={() => { setModalOpen(false); load() }} />
+
+      <ConfirmDialog
+        open={!!exerciseToDelete}
+        onOpenChange={(open) => !open && setExerciseToDelete(null)}
+        title="Delete Exercise"
+        description={
+          exerciseToDelete
+            ? `Remove '${exerciseToDelete.name}' from the exercise library? Exercises currently used in workout plans cannot be deleted.`
+            : ''
+        }
+        confirmLabel="Delete Exercise"
+        onConfirm={() => exerciseToDelete && remove(exerciseToDelete)}
+      />
     </div>
   )
 }
@@ -1936,26 +1957,58 @@ function ExpiryAlertsView({ members, onRenewMember }) {
 }
 
 function StaffAccountsView({ currentUser }) {
+  const EMPTY_FORM = { username: '', password: '', role: 'Staff', firstName: '', lastName: '', contactNo: '09' }
   const [users, setUsers] = useState([])
   const [open, setOpen] = useState(false)
-  const [form, setForm] = useState({ username: '', password: '', role: 'Staff', firstName: '', lastName: '', contactNo: '09' })
+  const [editingUser, setEditingUser] = useState(null)
+  const [userToDelete, setUserToDelete] = useState(null)
+  const [form, setForm] = useState(EMPTY_FORM)
 
   const load = async () => {
-    const res = await api('/api/staff')
-    setUsers(res.users || [])
+    try {
+      const res = await api('/api/staff')
+      setUsers(res.users || [])
+    } catch (err) {
+      toast.error(err.message)
+    }
   }
 
   useEffect(() => {
     load()
   }, [])
 
-  const create = async (e) => {
+  const openCreate = () => {
+    setEditingUser(null)
+    setForm(EMPTY_FORM)
+    setOpen(true)
+  }
+
+  const openEdit = (u) => {
+    setEditingUser(u)
+    setForm({
+      username: u.username || '',
+      password: '',
+      role: u.role || 'Staff',
+      firstName: u.firstName || '',
+      lastName: u.lastName || '',
+      contactNo: u.contactNo || '09',
+    })
+    setOpen(true)
+  }
+
+  const submitOperator = async (e) => {
     e.preventDefault()
     try {
-      await api('/api/staff', { method: 'POST', body: JSON.stringify(form) })
-      toast.success(`Created operator account @${form.username}`)
+      if (editingUser) {
+        await api(`/api/staff/${editingUser.userId}`, { method: 'PUT', body: JSON.stringify(form) })
+        toast.success(`Updated operator @${form.username}`)
+      } else {
+        await api('/api/staff', { method: 'POST', body: JSON.stringify(form) })
+        toast.success(`Created operator account @${form.username}`)
+      }
       setOpen(false)
-      setForm({ username: '', password: '', role: 'Staff', firstName: '', lastName: '', contactNo: '09' })
+      setEditingUser(null)
+      setForm(EMPTY_FORM)
       load()
     } catch (err) {
       toast.error(err.message)
@@ -1964,10 +2017,13 @@ function StaffAccountsView({ currentUser }) {
 
   const remove = async (u) => {
     if (u.userId === currentUser.userId) return toast.error('Cannot delete your own active Admin session.')
-    if (!window.confirm(`Delete @${u.username}?`)) return
-    await api(`/api/staff/${u.userId}`, { method: 'DELETE' })
-    toast.success(`Deleted @${u.username}`)
-    load()
+    try {
+      await api(`/api/staff/${u.userId}`, { method: 'DELETE' })
+      toast.success(`Deleted @${u.username}`)
+      load()
+    } catch (err) {
+      toast.error(err.message)
+    }
   }
 
   return (
@@ -1979,10 +2035,10 @@ function StaffAccountsView({ currentUser }) {
           </p>
           <h1 className="font-display mt-1 text-2xl font-bold tracking-tight">Staff &amp; Operator Accounts</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Provision Admin and Front Desk Staff console credentials
+            Provision and manage Admin and Front Desk Staff console credentials
           </p>
         </div>
-        <Button size="sm" onClick={() => setOpen(true)} className="cursor-pointer active:scale-[0.97]">
+        <Button size="sm" onClick={openCreate} className="cursor-pointer active:scale-[0.97]">
           <Plus className="h-3.5 w-3.5" />
           Add Operator
         </Button>
@@ -1997,59 +2053,104 @@ function StaffAccountsView({ currentUser }) {
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">Username</TableHead>
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">Role</TableHead>
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">Contact</TableHead>
-              <TableHead className="text-right font-mono text-[10px] uppercase tracking-wider">Action</TableHead>
+              <TableHead className="text-right font-mono text-[10px] uppercase tracking-wider">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {users.map((u) => (
-              <TableRow key={u.userId} className="hover:bg-surface-2/60">
-                <TableCell className="font-mono text-xs text-muted-foreground">#{u.userId}</TableCell>
-                <TableCell className="font-medium">{u.fullName}</TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">@{u.username}</TableCell>
-                <TableCell>
-                  <span
-                    className={cn(
-                      'inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium',
-                      u.role === 'Admin' && 'bg-[#D4FF3F]/15 text-volt',
-                      u.role === 'Staff' && 'bg-[#6CC6FF]/15 text-[#6CC6FF]',
-                      u.role !== 'Admin' && u.role !== 'Staff' && 'bg-surface-3 text-muted-foreground'
+            {users.map((u) => {
+              const isSelf = u.userId === currentUser.userId
+              return (
+                <TableRow key={u.userId} className="hover:bg-surface-2/60">
+                  <TableCell className="font-mono text-xs text-muted-foreground">#{u.userId}</TableCell>
+                  <TableCell className="font-medium">
+                    <span>{u.fullName}</span>
+                    {isSelf && (
+                      <span className="ml-2 rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        You
+                      </span>
                     )}
-                  >
-                    {u.role}
-                  </span>
-                </TableCell>
-                <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{u.contactNo}</TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => remove(u)}
-                    className="text-[#FF5C7A] hover:bg-[#FF5C7A]/12 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">@{u.username}</TableCell>
+                  <TableCell>
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium',
+                        u.role === 'Admin' && 'bg-[#D4FF3F]/15 text-volt',
+                        u.role === 'Staff' && 'bg-[#6CC6FF]/15 text-[#6CC6FF]',
+                        u.role !== 'Admin' && u.role !== 'Staff' && 'bg-surface-3 text-muted-foreground'
+                      )}
+                    >
+                      {u.role}
+                    </span>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{u.contactNo}</TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => openEdit(u)}
+                        title={`Edit @${u.username}`}
+                        className="text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={isSelf}
+                        onClick={() => setUserToDelete(u)}
+                        title={isSelf ? 'Cannot delete active session' : `Delete @${u.username}`}
+                        className="text-[#FF5C7A] hover:bg-[#FF5C7A]/12 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+            {users.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
+                  No operator accounts found.
                 </TableCell>
               </TableRow>
-            ))}
+            )}
           </TableBody>
         </Table>
       </Card>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next) setEditingUser(null)
+        }}
+      >
         <DialogContent className="bg-card border-input">
           <DialogHeader>
-            <DialogTitle>Create Operator Account</DialogTitle>
-            <DialogDescription>Grant Admin or Front Desk Staff console access.</DialogDescription>
+            <DialogTitle>{editingUser ? `Edit Operator — @${editingUser.username}` : 'Create Operator Account'}</DialogTitle>
+            <DialogDescription>
+              {editingUser
+                ? 'Update operator profile, role permissions, or set a new password.'
+                : 'Grant Admin or Front Desk Staff console access.'}
+            </DialogDescription>
           </DialogHeader>
-          <form onSubmit={create} className="space-y-3.5">
+          <form onSubmit={submitOperator} className="space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Username *</Label>
                 <Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
               </div>
               <div className="space-y-1">
-                <Label>Password *</Label>
-                <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                <Label>{editingUser ? 'New Password (optional)' : 'Password *'}</Label>
+                <Input
+                  type="password"
+                  placeholder={editingUser ? 'Leave blank to keep current' : ''}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                />
               </div>
               <div className="space-y-1">
                 <Label>First Name *</Label>
@@ -2076,11 +2177,24 @@ function StaffAccountsView({ currentUser }) {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button type="submit">Create Account</Button>
+              <Button type="submit">{editingUser ? 'Save Operator' : 'Create Account'}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!userToDelete}
+        onOpenChange={(next) => !next && setUserToDelete(null)}
+        title="Delete Operator Account"
+        description={
+          userToDelete
+            ? `Revoke console access and permanently delete @${userToDelete.username} (${userToDelete.role})?`
+            : ''
+        }
+        confirmLabel="Delete Operator"
+        onConfirm={() => userToDelete && remove(userToDelete)}
+      />
     </div>
   )
 }

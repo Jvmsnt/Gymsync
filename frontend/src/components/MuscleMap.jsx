@@ -52,7 +52,7 @@ export function MusclePreviewCard({ exercise }) {
       <Separator />
 
       <CardContent className="px-5 space-y-4">
-        {/* Anatomy Visual Stage */}
+        {/* Muscle diagram */}
         <div className="rounded-xl border border-border bg-background p-4 flex items-center justify-between gap-3.5">
           <svg viewBox="0 0 144 214" className="w-24 h-36 shrink-0">
             <circle cx="72" cy="24" r="14" fill={baseFill} stroke={baseStroke} strokeWidth="1.5" />
@@ -157,10 +157,10 @@ export function MusclePreviewCard({ exercise }) {
           </div>
         </div>
 
-        {/* Coaching Cues Box */}
+        {/* Notes */}
         <div className="rounded-xl border border-border bg-surface-2 p-4 space-y-1.5">
           <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Execution &amp; Coaching Cues
+            Form Notes
           </span>
           <p className="text-xs leading-relaxed text-muted-foreground">{exercise.description}</p>
         </div>

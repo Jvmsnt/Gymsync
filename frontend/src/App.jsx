@@ -186,7 +186,7 @@ export default function App() {
       items: [
         { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'directory', label: 'Directory', icon: Users, badge: members.length },
-        { id: 'radar', label: 'Expiry Radar', icon: Bell, badge: alertCount || null, alert: alertCount > 0 },
+        { id: 'radar', label: 'Expiring Soon', icon: Bell, badge: alertCount || null, alert: alertCount > 0 },
       ],
     },
     {
@@ -222,16 +222,16 @@ export default function App() {
       <div className="h-screen w-screen overflow-hidden flex bg-sidebar text-foreground">
         <Toaster position="bottom-right" theme={dark ? 'dark' : 'light'} />
 
-        {/* Persistent Obsidian Sidebar Rail */}
+        {/* Sidebar */}
         <aside className="w-62 shrink-0 flex flex-col justify-between p-4 select-none border-r border-border bg-sidebar">
           <div className="space-y-5">
-            {/* Brand Lockup */}
+            {/* Brand */}
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-3">
                 <BrandMark className="h-8 w-8" />
                 <div>
                   <p className="font-display text-sm font-bold leading-none tracking-tight">GymSync</p>
-                  <p className="mt-1 font-mono text-[10px] text-muted-foreground">DESK OS · V2.0</p>
+                  <p className="mt-1 font-mono text-[10px] text-muted-foreground">FRONT DESK · V2.0</p>
                 </div>
               </div>
               <span className="rounded-md bg-[#D4FF3F]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-volt">
@@ -239,7 +239,7 @@ export default function App() {
               </span>
             </div>
 
-            {/* Sidebar Quick Command Lookup */}
+            {/* Quick search */}
             <button
               onClick={() => setCmdOpen(true)}
               className="w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 h-9 text-xs text-muted-foreground hover:border-input hover:text-foreground transition-colors cursor-pointer"
@@ -253,7 +253,7 @@ export default function App() {
               </kbd>
             </button>
 
-            {/* Grouped Navigation */}
+            {/* Navigation */}
             <div className="space-y-4">
               {navGroups.map((group) => (
                 <div key={group.label} className="space-y-1">
@@ -309,15 +309,15 @@ export default function App() {
             </div>
           </div>
 
-          {/* Bottom Dock */}
+          {/* Footer */}
           <div className="space-y-2.5 pt-3 border-t border-border">
             <div className="px-3 py-2 rounded-lg bg-card border border-border">
               <StudioSwitch
                 id="sidebar-theme-switch"
                 checked={dark}
                 onCheckedChange={setDark}
-                label="Obsidian Volt"
-                description={dark ? 'Obsidian desk canvas' : 'Daylight theme'}
+                label="Dark Mode"
+                description={dark ? 'Dark theme' : 'Light theme'}
               />
             </div>
 
@@ -388,10 +388,10 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Rounded Inset Main Workspace Shell */}
+        {/* Main content */}
         <div className="flex-1 p-2.5 pl-2 flex flex-col overflow-hidden">
           <section className="flex-1 rounded-xl border border-border bg-background flex flex-col overflow-hidden">
-            {/* Top Context Bar (56px) */}
+            {/* Top bar */}
             <header className="h-14 shrink-0 border-b border-border bg-card px-6 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span>GymSync</span>
@@ -432,7 +432,7 @@ export default function App() {
               </div>
             </header>
 
-            {/* Scrollable Workspace Content */}
+            {/* Page body */}
             <main className="flex-1 overflow-y-auto px-7 py-6">
               <div className="mx-auto max-w-6xl">
                 <AnimatePresence mode="wait">
@@ -480,7 +480,7 @@ export default function App() {
           </section>
         </div>
 
-        {/* Vaul Slide-Over Drawer for Digital Member Pass */}
+        {/* Member pass drawer */}
         <MemberDrawer
           member={drawerMember}
           open={drawerOpen}
@@ -507,7 +507,7 @@ export default function App() {
           onConfirm={() => memberToDelete && deleteMember(memberToDelete)}
         />
 
-        {/* cmdk Ctrl+K Command Palette */}
+        {/* Quick search modal */}
         <CommandMenu
           open={cmdOpen}
           onOpenChange={setCmdOpen}
@@ -540,9 +540,7 @@ export default function App() {
   )
 }
 
-/* ============================================================================
-   1. OBSIDIAN + ELECTRIC VOLT SPLIT SIGN-IN (Matches Figma Screen 01)
-   ============================================================================ */
+/* Sign-in view */
 function LoginView({ dark, health, onToggleDark, onSuccess }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -566,7 +564,7 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
 
   return (
     <div className="min-h-screen grid lg:grid-cols-12 bg-background text-foreground">
-      {/* Left 7 cols: Obsidian Architectural Showcase */}
+      {/* Left panel */}
       <div className="hidden lg:flex lg:col-span-7 relative overflow-hidden flex-col justify-between bg-[#09090B] px-14 py-12 text-[#F4F4F1] border-r border-[#1F2228]">
         <Spotlight className="-top-40 left-0 md:left-32 md:-top-24" fill="#D4FF3F" />
         <DotPattern
@@ -581,11 +579,11 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
           <BrandMark className="h-9 w-9" />
           <div>
             <p className="font-display text-sm font-bold tracking-tight text-[#F4F4F1]">GYMSYNC</p>
-            <p className="font-mono text-[10px] text-[#666973]">DESK OS · V2.0</p>
+            <p className="font-mono text-[10px] text-[#666973]">FRONT DESK · V2.0</p>
           </div>
         </div>
 
-        {/* Center Hero + Floating Pass Showcase */}
+        {/* Hero and sample pass */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -604,17 +602,17 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
               Zero spreadsheet guesswork.
             </p>
             <p className="pt-1 text-sm text-[#A0A2AA] leading-relaxed max-w-[48ch]">
-              Verify athlete passes in milliseconds, automate 1-month renewals, monitor expiring members, and coach structured training plans from one fast operator console.
+              Check member passes, handle 1-month renewals, track expiring accounts, and manage workout plans from one place.
             </p>
           </div>
 
-          {/* Live Pass Preview Card + Telemetry Chips */}
+          {/* Sample pass card */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center">
             <div className="xl:col-span-8 relative rounded-2xl border border-[#2E323A] obsidian-pass-surface p-5 overflow-hidden shadow-2xl">
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D4FF3F]">
-                    GymSync Studio Access · 1-Mo
+                    GymSync Member Pass · 1-Mo
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#3DDC97]/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#3DDC97]">
                     <ShieldCheck className="h-3 w-3" />
@@ -677,12 +675,12 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
         </motion.div>
 
         <div className="relative z-10 flex items-center justify-between font-mono text-[11px] text-[#666973]">
-          <span>DIT 2-3 GROUP 3 · JAVA + MYSQL + REACT DESK OS</span>
+          <span>DIT 2-3 GROUP 3 · JAVA + MYSQL + REACT</span>
           <span>ADMIN &amp; STAFF OPERATORS ONLY</span>
         </div>
       </div>
 
-      {/* Right 5 cols: Operator Sign-In Panel */}
+      {/* Sign-in form */}
       <div className="lg:col-span-5 flex flex-col justify-between p-8 sm:p-12 bg-card">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 lg:hidden">
@@ -805,9 +803,7 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
   )
 }
 
-/* ============================================================================
-   2. DIRECTORY VIEW (Matches Figma Screen 03 Background)
-   ============================================================================ */
+/* Member directory */
 function DirectoryView({ members, onSelectMember, onNewMember }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
@@ -833,7 +829,7 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-volt">
-            Athlete Roster · {members.length} Members
+            Member Roster · {members.length} Members
           </p>
           <h1 className="font-display mt-1 text-2xl font-bold tracking-tight">Member Directory</h1>
         </div>
@@ -849,7 +845,7 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by athlete, @handle, phone..."
+            placeholder="Search by name, @username, phone..."
             className="pl-9 bg-card border-input"
           />
         </div>
@@ -869,7 +865,7 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
           <TableHeader>
             <TableRow className="bg-surface-2 hover:bg-surface-2">
               <TableHead className="w-16 font-mono text-[10px] uppercase tracking-wider">ID</TableHead>
-              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Athlete</TableHead>
+              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Member</TableHead>
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">Contact</TableHead>
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">Tier</TableHead>
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">Cycle Period</TableHead>
@@ -994,9 +990,9 @@ function MemberFormModal({ open, member, onClose, onSaved }) {
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-xl bg-card border-input">
         <DialogHeader>
-          <DialogTitle>{isNew ? 'Register New Member' : `Edit Profile — ${member?.fullName}`}</DialogTitle>
+          <DialogTitle>{isNew ? 'Register New Member' : `Edit Profile - ${member?.fullName}`}</DialogTitle>
           <DialogDescription>
-            {isNew ? 'Issues an active 1-month studio pass starting today.' : 'Update athlete dossier fields.'}
+            {isNew ? 'Issues an active 1-month membership starting today.' : 'Update member profile details.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -1074,9 +1070,7 @@ function MemberFormModal({ open, member, onClose, onSaved }) {
   )
 }
 
-/* ============================================================================
-   3. WORKOUTS & MUSCLE STUDIO (Matches Figma Screen 04 + Preserves CustomPlanModal)
-   ============================================================================ */
+/* Workouts and exercise library */
 function WorkoutsHubView({ isAdmin, members }) {
   return (
     <Tabs defaultValue="coach" className="space-y-5">
@@ -1085,7 +1079,7 @@ function WorkoutsHubView({ isAdmin, members }) {
           <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-volt">
             Rule-Based Training Engine
           </p>
-          <h1 className="font-display mt-1 text-2xl font-bold tracking-tight">Workouts &amp; Muscle Studio</h1>
+          <h1 className="font-display mt-1 text-2xl font-bold tracking-tight">Workouts &amp; Exercises</h1>
         </div>
         <TabsList className="bg-card border border-border">
           <TabsTrigger value="coach">Workout Coach</TabsTrigger>
@@ -1155,7 +1149,7 @@ function WorkoutCoachView({ members }) {
   const activePlan = plans.find((p) => String(p.workoutPlanId) === String(planId)) || plans[0] || null
 
   const generate = async () => {
-    if (!memberId) return toast.error('Select an athlete first.')
+    if (!memberId) return toast.error('Select a member first.')
     setGenerating(true)
     try {
       const res = await api('/api/workout-plans/generate', {
@@ -1196,7 +1190,7 @@ function WorkoutCoachView({ members }) {
       <Card className="py-4 px-5 border-border bg-card shadow-none">
         <div className="flex flex-wrap gap-3 items-end">
           <div className="min-w-[180px] flex-[1.3] space-y-1">
-            <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Athlete</Label>
+            <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Member</Label>
             <Select
               value={memberId}
               onValueChange={(uid) => {
@@ -1209,7 +1203,7 @@ function WorkoutCoachView({ members }) {
               <SelectContent>
                 {members.map((m) => (
                   <SelectItem key={m.userId} value={String(m.userId)}>
-                    #{m.userId} — {m.fullName}
+                    #{m.userId} - {m.fullName}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1289,7 +1283,7 @@ function WorkoutCoachView({ members }) {
                   {plans.length === 0 && <SelectItem value="none">No saved plans yet</SelectItem>}
                   {plans.map((p) => (
                     <SelectItem key={p.workoutPlanId} value={String(p.workoutPlanId)}>
-                      Plan #{p.workoutPlanId} [{p.planType}] — {p.goal}
+                      Plan #{p.workoutPlanId} [{p.planType}] - {p.goal}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -1372,7 +1366,7 @@ function WorkoutCoachView({ members }) {
                 {(!activePlan || activePlan.exercises.length === 0) && (
                   <TableRow>
                     <TableCell colSpan={5} className="py-10 text-center text-sm text-muted-foreground">
-                      Generate a workout plan or build a custom split above to view athlete exercises.
+                      Generate a workout plan or build a custom split above to view member exercises.
                     </TableCell>
                   </TableRow>
                 )}
@@ -1407,7 +1401,7 @@ function WorkoutCoachView({ members }) {
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
         title="Delete Workout Plan"
-        description={`Remove Plan #${activePlan?.workoutPlanId} (${activePlan?.goal}) from ${selectedMember?.fullName || 'this athlete'}? This cannot be undone.`}
+        description={`Remove Plan #${activePlan?.workoutPlanId} (${activePlan?.goal}) from ${selectedMember?.fullName || 'this member'}? This cannot be undone.`}
         confirmLabel="Delete Plan"
         onConfirm={deletePlan}
       />
@@ -1466,7 +1460,7 @@ function CustomPlanModal({ open, member, exercises, onClose, onSaved }) {
 
   const submit = async (e) => {
     e.preventDefault()
-    if (!member?.userId) return toast.error('No athlete selected.')
+    if (!member?.userId) return toast.error('No member selected.')
     const cleanGoal = goal.trim()
     if (!cleanGoal) return toast.error('Enter a routine title.')
     if (items.length === 0) return toast.error('Add at least one exercise to the routine.')
@@ -1501,7 +1495,7 @@ function CustomPlanModal({ open, member, exercises, onClose, onSaved }) {
         <DialogHeader>
           <DialogTitle>Build Custom Workout Plan</DialogTitle>
           <DialogDescription>
-            Compose a custom day-by-day training routine for {member?.fullName || 'selected athlete'} ({member?.fitnessLevel || 'Member'}).
+            Compose a custom day-by-day training routine for {member?.fullName || 'selected member'} ({member?.fitnessLevel || 'Member'}).
           </DialogDescription>
         </DialogHeader>
 
@@ -1872,9 +1866,7 @@ function ExerciseModal({ open, exercise, onClose, onSaved }) {
   )
 }
 
-/* ============================================================================
-   4. EXPIRY RADAR & STAFF ACCOUNTS (Matches Figma Screen 05 Background)
-   ============================================================================ */
+/* Expiring memberships and staff accounts */
 function ExpiryAlertsView({ members, onRenewMember }) {
   const alerts = members.filter((m) => m.status !== 'Active' || (m.daysRemaining >= 0 && m.daysRemaining <= 7))
 
@@ -1882,11 +1874,11 @@ function ExpiryAlertsView({ members, onRenewMember }) {
     <div className="space-y-5">
       <div>
         <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-[#FFB547]">
-          Proactive Retention Radar
+          Renewal Queue
         </p>
-        <h1 className="font-display mt-1 text-2xl font-bold tracking-tight">Expiry &amp; Renewal Radar</h1>
+        <h1 className="font-display mt-1 text-2xl font-bold tracking-tight">Expiring &amp; Expired Passes</h1>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Athletes whose 1-month pass is overdue or expiring within 7 days
+          Members whose 1-month pass is overdue or expiring within 7 days
         </p>
       </div>
 
@@ -1894,7 +1886,7 @@ function ExpiryAlertsView({ members, onRenewMember }) {
         <Table>
           <TableHeader>
             <TableRow className="bg-surface-2 hover:bg-surface-2">
-              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Athlete</TableHead>
+              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Member</TableHead>
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">Contact</TableHead>
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">Emergency Contact</TableHead>
               <TableHead className="font-mono text-[10px] uppercase tracking-wider">End Date</TableHead>
@@ -1945,7 +1937,7 @@ function ExpiryAlertsView({ members, onRenewMember }) {
             {alerts.length === 0 && (
               <TableRow>
                 <TableCell colSpan={6} className="py-12 text-center text-sm text-muted-foreground">
-                  All athlete passes are currently healthy.
+                  All member passes are currently active.
                 </TableCell>
               </TableRow>
             )}
@@ -2130,7 +2122,7 @@ function StaffAccountsView({ currentUser }) {
       >
         <DialogContent className="bg-card border-input">
           <DialogHeader>
-            <DialogTitle>{editingUser ? `Edit Operator — @${editingUser.username}` : 'Create Operator Account'}</DialogTitle>
+            <DialogTitle>{editingUser ? `Edit Operator - @${editingUser.username}` : 'Create Operator Account'}</DialogTitle>
             <DialogDescription>
               {editingUser
                 ? 'Update operator profile, role permissions, or set a new password.'

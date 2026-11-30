@@ -51,12 +51,12 @@ export function CommandMenu({
       onOpenChange={onOpenChange}
       showCloseButton={false}
       className="sm:max-w-[580px] border-input bg-card shadow-2xl overflow-hidden"
-      title="GymSync Command Palette"
+      title="Quick Search"
       description="Search members, views, or front desk actions"
     >
       <div className="relative">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-[#D4FF3F]/80 via-[#3DDC97]/40 to-transparent" />
-        <CommandInput placeholder="Search athletes, pass #ID, views, or desk actions..." />
+        <CommandInput placeholder="Search members, pass #ID, or pages..." />
       </div>
       <CommandList className="max-h-[340px]">
         <CommandEmpty>No matching members or commands.</CommandEmpty>
@@ -129,7 +129,7 @@ export function CommandMenu({
             }}
           >
             {dark ? <Sun className="h-4 w-4 text-[#FFB547]" /> : <Moon className="h-4 w-4" />}
-            <span>Switch to {dark ? 'Daylight Light' : 'Obsidian Volt'} Theme</span>
+            <span>Switch to {dark ? 'Light' : 'Dark'} Theme</span>
           </CommandItem>
           {isAdmin && (
             <CommandItem
@@ -149,10 +149,10 @@ export function CommandMenu({
 
         <CommandGroup heading="Workspace Navigation">
           {[
-            { id: 'overview', label: 'Operations Dashboard', icon: LayoutDashboard, kbd: 'G D' },
-            { id: 'directory', label: 'Member Directory', icon: Users, kbd: 'G M' },
-            { id: 'workouts', label: 'Workouts & Muscle Studio', icon: Dumbbell, kbd: 'G W' },
-            { id: 'radar', label: 'Expiry & Renewal Radar', icon: Bell, kbd: 'G R' },
+            { id: 'overview', label: 'Dashboard', icon: LayoutDashboard, kbd: 'G D' },
+            { id: 'directory', label: 'Members', icon: Users, kbd: 'G M' },
+            { id: 'workouts', label: 'Workouts & Exercises', icon: Dumbbell, kbd: 'G W' },
+            { id: 'radar', label: 'Expiring Soon', icon: Bell, kbd: 'G R' },
             ...(isAdmin ? [{ id: 'team', label: 'Staff & Operator Accounts', icon: Shield, kbd: 'G S' }] : []),
           ].map((nav) => {
             const Icon = nav.icon
@@ -175,7 +175,7 @@ export function CommandMenu({
 
       <div className="flex items-center justify-between border-t border-border bg-surface-2 px-4 py-2.5 font-mono text-[11px] text-muted-foreground">
         <span>↑↓ Navigate · ↵ Open Pass · ESC Close</span>
-        <span className="font-semibold text-volt">GYMSYNC CMDK</span>
+        <span className="font-semibold text-volt">GYMSYNC</span>
       </div>
     </CommandDialog>
   )

@@ -21,22 +21,20 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * ============================================================================
- * GYMSYNC: Gym Membership and Workout Plan Management System
- * Play Store Fitness App Edition — Java Swing + JDBC Desktop Application
- * ============================================================================
- * Case Study Team:
+ * GYMSYNC - Gym Membership & Workout Plan Management System
+ * Desktop Application (Java Swing + JDBC)
+ *
+ * Team (DIT 2-3 Group 3):
  *   - Musnit, Jhan Vince Aaron (Project Manager / DB Schema & Exercise Data)
  *   - Teston, Christian        (Developer / Java Classes, JDBC, CRUD & Logic)
  *   - Barizo, MikeAndrew       (QA Tester / Verification, Validation & Reports)
- *   - Texon, Broderick         (UI/UX Designer / Play Store Mobile-Style UI)
- * ============================================================================
+ *   - Texon, Broderick         (UI/UX Designer)
  */
 @SuppressWarnings({"serial", "unchecked"})
 public final class gymsyncapp extends JFrame {
     private static final long serialVersionUID = 1L;
 
-    // ── Studio Light Default / GitHub Dark Toggle Palette (FlatLaf-Native) ──
+    // Theme colors
     public static boolean darkMode = false;
     public static Color BG_OBSIDIAN     = new Color(248, 250, 252);
     public static Color BG_SURFACE      = new Color(255, 255, 255);
@@ -67,7 +65,7 @@ public final class gymsyncapp extends JFrame {
     private User currentUser;
 
     public gymsyncapp() {
-        super("GymSync — Fitness & Membership App");
+        super("GymSync - Fitness & Membership App");
         this.repo = new DataRepository();
         this.repo.initializeDatabase();
 
@@ -81,9 +79,7 @@ public final class gymsyncapp extends JFrame {
         setContentPane(rootContainer);
     }
 
-    // ========================================================================
-    // 1. DOMAIN MODELS (Matching Proposal Section 7 Entities)
-    // ========================================================================
+    // 1. Domain models
 
     public static class User {
         public int userId;
@@ -258,9 +254,7 @@ public final class gymsyncapp extends JFrame {
         public String reps;
     }
 
-    // ========================================================================
-    // 2. SECURITY, VALIDATION & CORE BUSINESS LOGIC
-    // ========================================================================
+    // 2. Security, validation, and business logic
 
     public static class SecurityUtil {
         public static String sha256(String input) {
@@ -435,9 +429,7 @@ public final class gymsyncapp extends JFrame {
         }
     }
 
-    // ========================================================================
-    // 3. DATA REPOSITORY (JDBC SQLite/MySQL + Automatic Embedded Fallback)
-    // ========================================================================
+    // 3. Data repository
 
     public static class DataRepository {
         private static String getConfig(String propKey, String envKey, String defaultVal) {
@@ -1240,9 +1232,7 @@ public final class gymsyncapp extends JFrame {
         }
     }
 
-    // ========================================================================
-    // 4. MODERN STUDIO UI ENGINE (FlatLaf + Light/Dark Theme + VectorIcons)
-    // ========================================================================
+    // 4. UI theme and icons
 
     private static String hex(Color c) {
         return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
@@ -1543,7 +1533,7 @@ public final class gymsyncapp extends JFrame {
     }
 
     /**
-     * Crisp Lucide-style 2D vector icons drawn with Graphics2D.
+     * 2D vector icons drawn with Graphics2D.
      */
     private static class VectorIcon implements Icon {
         enum Kind { USERS, CHART, DUMBBELL, SHIELD, BELL, SEARCH, PLUS, REFRESH, EDIT, TRASH, DOWNLOAD, LOGOUT, SUN, MOON, CHECK }
@@ -1744,7 +1734,7 @@ public final class gymsyncapp extends JFrame {
     }
 
     /**
-     * Real Swing-component Member Inspector Panel with embedded quick actions.
+     * Member inspector panel with quick actions.
      */
     private class MemberInspectorPanel extends JPanel {
         private final JPanel avatarCircle;
@@ -1818,7 +1808,7 @@ public final class gymsyncapp extends JFrame {
             header.add(topIdentity, BorderLayout.NORTH);
             header.add(lblStatusPill, BorderLayout.SOUTH);
 
-            // Body: Cycle Progress + Hairline Metadata
+            // Body: cycle progress and details
             JPanel body = new JPanel();
             body.setOpaque(false);
             body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
@@ -1954,7 +1944,7 @@ public final class gymsyncapp extends JFrame {
             lblName.setText(member.getFullName());
             lblMeta.setText("@" + member.username + "  •  Member #" + member.userId);
 
-            lblStatusPill.setText(isActive ? "ACTIVE PASS — ENTRY CLEARED" : "EXPIRED PASS — RENEWAL NEEDED");
+            lblStatusPill.setText(isActive ? "ACTIVE PASS - ENTRY CLEARED" : "EXPIRED PASS - RENEWAL NEEDED");
             lblStatusPill.setForeground(isActive ? NEON_EMERALD : CORAL_RED);
             lblStatusPill.setBackground(isActive
                     ? (darkMode ? new Color(16, 185, 129, 32) : new Color(236, 253, 245))
@@ -1979,7 +1969,7 @@ public final class gymsyncapp extends JFrame {
     }
 
     /**
-     * Animated Workout Demonstration & Target Muscle Anatomy Card (Light & Dark aware).
+     * Workout demo and muscle diagram card.
      */
     private class WorkoutVisualCard extends JPanel {
         private Exercise exercise;
@@ -2285,9 +2275,7 @@ public final class gymsyncapp extends JFrame {
         }
     }
 
-    // ========================================================================
-    // 5. SPLIT-SCREEN LOGIN & SIDEBAR WORKSPACE SHELL
-    // ========================================================================
+    // 5. Login and main shell
 
     private void showLoginScreen() {
         currentUser = null;
@@ -2309,7 +2297,7 @@ public final class gymsyncapp extends JFrame {
             rootContainer.add(buildStaffDashboard(), "DASHBOARD");
         } else {
             JOptionPane.showMessageDialog(this,
-                    "Desk Management Access Only.\nMember accounts are managed by Front Desk Staff — please sign in as Admin or Staff.",
+                    "Desk Management Access Only.\nMember accounts are managed by Front Desk Staff - please sign in as Admin or Staff.",
                     "Operator Access Required", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -2322,7 +2310,7 @@ public final class gymsyncapp extends JFrame {
         JPanel split = new JPanel(new GridLayout(1, 2));
         split.setBackground(BG_OBSIDIAN);
 
-        // Left Editorial Showcase Panel (Clean Deep Slate)
+        // Left showcase panel
         JPanel leftHero = new JPanel(new BorderLayout()) {
             @Override
             protected void paintComponent(Graphics g) {
@@ -2380,7 +2368,7 @@ public final class gymsyncapp extends JFrame {
         leftHero.add(heroCopy, BorderLayout.CENTER);
         leftHero.add(heroFoot, BorderLayout.SOUTH);
 
-        // Right Clean Sign-In Panel
+        // Right sign-in panel
         JPanel rightWrap = new JPanel(new GridBagLayout());
         rightWrap.setBackground(BG_SURFACE);
 
@@ -2709,20 +2697,18 @@ public final class gymsyncapp extends JFrame {
         return buildAppShell("Administrator Console", screens);
     }
 
-    // ========================================================================
-    // 6. FRONT DESK CHECK-IN (KPI Strip + Filter Pills + Split Master/Detail)
-    // ========================================================================
+    // 6. Front desk check-in
 
     private JPanel buildFrontDeskMemberTab(boolean allowDelete) {
         JPanel container = new JPanel(new BorderLayout(0, 14));
         container.setBackground(BG_OBSIDIAN);
         container.setBorder(new EmptyBorder(16, 20, 16, 20));
 
-        // Top Live 4-KPI Summary Strip
+        // Summary cards
         JPanel kpiStrip = new JPanel(new GridLayout(1, 4, 12, 0));
         kpiStrip.setOpaque(false);
 
-        // Toolbar: Search + Segmented Status Filter Pills + New Member CTA
+        // Search, status filters, and new member button
         JPanel toolbar = createCardPanel(new BorderLayout(12, 0));
         toolbar.setBorder(new EmptyBorder(10, 14, 10, 14));
 
@@ -2936,7 +2922,7 @@ public final class gymsyncapp extends JFrame {
         boolean isNew = (existing == null);
         JDialog dlg = new JDialog(this, isNew
                 ? "Register New Gym Member (+ Automatic 1-Month Pass)"
-                : "Edit Member Profile — " + existing.getFullName(), true);
+                : "Edit Member Profile - " + existing.getFullName(), true);
         dlg.setSize(580, 640);
         dlg.setLocationRelativeTo(this);
         dlg.getContentPane().setBackground(BG_OBSIDIAN);
@@ -3083,7 +3069,7 @@ public final class gymsyncapp extends JFrame {
                 new MatteBorder(0, 4, 0, 0, CORAL_RED),
                 new EmptyBorder(12, 16, 12, 16)
         ));
-        JLabel info = new JLabel("Expiry & Renewal Radar — Expired & Expiring Within 7 Days");
+        JLabel info = new JLabel("Expiring & Expired Memberships (Within 7 Days)");
         info.setFont(new Font("SansSerif", Font.BOLD, 14));
         info.setForeground(TEXT_PRIMARY);
 
@@ -3665,7 +3651,7 @@ public final class gymsyncapp extends JFrame {
             exModel.setRowCount(0);
             WorkoutPlan selected = (WorkoutPlan) cbSavedPlans.getSelectedItem();
             if (selected == null) {
-                planHeaderLbl.setText("No workout plan yet — use Generate Plan or Custom Builder above.");
+                planHeaderLbl.setText("No workout plan yet - use Generate Plan or Custom Builder above.");
                 visualCard.setExercise(null);
                 return;
             }
@@ -3843,7 +3829,7 @@ public final class gymsyncapp extends JFrame {
     }
 
     private void showCustomPlanBuilderDialog(User member, Runnable onSaved) {
-        JDialog dlg = new JDialog(this, "Custom Workout Builder — " + member.getFullName(), true);
+        JDialog dlg = new JDialog(this, "Custom Workout Builder - " + member.getFullName(), true);
         dlg.setSize(820, 560);
         dlg.setLocationRelativeTo(this);
         dlg.getContentPane().setBackground(BG_OBSIDIAN);

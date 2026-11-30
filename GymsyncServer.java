@@ -13,9 +13,9 @@ import java.util.*;
 import java.util.concurrent.Executors;
 
 /**
- * GymSync Integrative Web Server & REST API
- * Serves the React + Tailwind + shadcn-style frontend from frontend/dist
- * and exposes JSON REST endpoints backed by gymsyncapp.DataRepository (MySQL/SQLite/Memory).
+ * GymSync local HTTP server and REST API.
+ * Serves the frontend from frontend/dist (or bundled /dist resources)
+ * backed by gymsyncapp.DataRepository.
  */
 public final class GymsyncServer {
     private static final int PORT = Integer.parseInt(System.getProperty("gymsync.port", "8080"));
@@ -867,7 +867,7 @@ public final class GymsyncServer {
         return sb.toString();
     }
 
-    // Minimal zero-dependency JSON helpers
+    // JSON helpers
     private static String readBody(HttpExchange ex) throws IOException {
         try (InputStream is = ex.getRequestBody()) {
             return new String(is.readAllBytes(), StandardCharsets.UTF_8);

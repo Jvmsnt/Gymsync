@@ -57,19 +57,19 @@ jobs:
           if ("${{ github.event_name }}" -eq "workflow_dispatch") {
             $ver = "${{ inputs.version }}"
             $tag = "v$ver"
-            $releaseName = "GymSync $tag — Desk OS"
+            $releaseName = "GymSync $tag"
             $filesPattern = "release/GymSync-v$ver-Windows-x64.zip`nrelease/GymSync-v$ver-Runnable.jar"
             $isRolling = "false"
           } elseif ("${{ github.ref_type }}" -eq "tag") {
             $tag = "${{ github.ref_name }}"
             $ver = $tag.TrimStart('v')
-            $releaseName = "GymSync $tag — Desk OS"
+            $releaseName = "GymSync $tag"
             $filesPattern = "release/GymSync-v$ver-Windows-x64.zip`nrelease/GymSync-v$ver-Runnable.jar"
             $isRolling = "false"
           } else {
             $ver = "2.0.0"
             $tag = "latest"
-            $releaseName = "GymSync Latest Build — Desk OS"
+            $releaseName = "GymSync Latest Build"
             $filesPattern = "release/GymSync-Windows-x64.zip`nrelease/GymSync-Runnable.jar"
             $isRolling = "true"
           }
@@ -98,8 +98,8 @@ jobs:
           body: |
             ## Quick Download (Windows)
             1. Download **`${{ env.ZIP_NAME }}`** below.
-            2. Right-click → **Extract All...** anywhere on your computer.
-            3. Double-click **`GymSync.exe`** inside the extracted `GymSync` folder (Java is already bundled — no installation required).
+            2. Right-click and select **Extract All...** anywhere on your computer.
+            3. Double-click **`GymSync.exe`** inside the extracted `GymSync` folder (Java is already bundled, no install required).
 
             Or download **`${{ env.JAR_NAME }}`** if you already have Java 17+ installed (`java -jar ${{ env.JAR_NAME }}`).
 

@@ -81,7 +81,7 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
           </div>
 
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-            {/* THE ONE-STANDOUT HERO ARTIFACT: Obsidian + Electric Volt Digital Member Pass */}
+            {/* Member pass card */}
             <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-[#2E323A] obsidian-pass-surface text-[#F4F4F1]">
               <MagicCard
                 className="rounded-2xl"
@@ -102,7 +102,7 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#D4FF3F]">
-                          GymSync Studio Access · 1-Mo
+                          GymSync Member Pass · 1-Mo
                         </span>
                         <p className="font-display mt-1 text-xl font-bold tracking-tight text-[#F4F4F1]">
                           {member.fullName}
@@ -191,11 +191,11 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
               />
             </div>
 
-            {/* Structured Athlete Dossier */}
+            {/* Member details */}
             <div className="rounded-xl border border-border bg-surface-2 overflow-hidden">
               <div className="px-4 py-2.5 border-b border-border bg-surface-3/60">
                 <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                  Athlete Dossier
+                  Member Details
                 </span>
               </div>
               <div className="divide-y divide-border text-sm">
@@ -245,7 +245,7 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
                       Next +1 Month Renewal Preview
                     </p>
                     <p className="mt-0.5 font-mono text-xs font-medium text-volt tabular-nums">
-                      {member.nextRenewalStart} → {member.nextRenewalEnd}
+                      {member.nextRenewalStart} to {member.nextRenewalEnd}
                     </p>
                   </div>
                 </div>
@@ -276,7 +276,7 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
                         <div key={cycle.membershipId} className="flex items-center justify-between gap-3 px-4 py-2.5">
                           <div className="min-w-0">
                             <p className="font-mono text-xs font-medium tabular-nums">
-                              {cycle.startDate} → {cycle.endDate}
+                              {cycle.startDate} to {cycle.endDate}
                             </p>
                             <p className="font-mono text-[10px] text-muted-foreground tabular-nums mt-0.5">
                               Cycle #{String(cycle.membershipId).padStart(4, '0')}

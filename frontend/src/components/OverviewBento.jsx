@@ -65,15 +65,15 @@ export function OverviewBento({
 
   return (
     <div className="space-y-6">
-      {/* Studio Hero Header */}
+      {/* Header */}
       <BlurFade delay={0.02}>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-volt">
-              Front Desk Command Center
+              Front Desk
             </p>
             <h1 className="font-display mt-1 text-2xl sm:text-3xl font-bold tracking-tight">
-              Operations Overview
+              Dashboard Overview
             </h1>
           </div>
           <p className="font-mono text-xs text-muted-foreground">
@@ -82,14 +82,14 @@ export function OverviewBento({
         </div>
       </BlurFade>
 
-      {/* 4-Card KPI Strip (Matches Figma Metric Card Component) */}
+      {/* Summary cards */}
       <BlurFade delay={0.05}>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <MetricTile
             label="Total Roster"
             value={members.length}
             delta="Live DB"
-            footnote="Registered studio athletes"
+            footnote="Registered gym members"
             dotColor="bg-foreground"
             deltaColor="text-muted-foreground"
           />
@@ -120,10 +120,10 @@ export function OverviewBento({
         </div>
       </BlurFade>
 
-      {/* Asymmetric 7/5 Bento Grid */}
+      {/* Main grid */}
       <BlurFade delay={0.09}>
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-          {/* Left 7 cols: Volt Area Chart + Roster Health Composition */}
+          {/* Monthly renewals chart and pass breakdown */}
           <Card className="xl:col-span-7 py-5 gap-4 border-border bg-card shadow-none flex flex-col justify-between">
             <div className="px-5 flex items-start justify-between gap-3">
               <div>
@@ -197,7 +197,7 @@ export function OverviewBento({
                 )}
               </div>
 
-              {/* Roster Health Composition */}
+              {/* Active pass breakdown */}
               <div className="rounded-xl border border-border bg-surface-2 p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-foreground">Roster Health Composition</span>
@@ -241,11 +241,11 @@ export function OverviewBento({
             </CardContent>
           </Card>
 
-          {/* Right 5 cols: Front-Desk Triage + Instant Pass Scanner */}
+          {/* Expiring and expired queue */}
           <Card className="xl:col-span-5 py-5 gap-4 border-border bg-card shadow-none flex flex-col">
             <div className="px-5 flex items-start justify-between gap-3">
               <div>
-                <CardTitle className="text-base">Front-Desk Triage</CardTitle>
+                <CardTitle className="text-base">Renewal Queue</CardTitle>
                 <CardDescription className="text-xs mt-1">
                   Urgent renewals &amp; instant pass check-in
                 </CardDescription>
@@ -263,7 +263,7 @@ export function OverviewBento({
             </div>
 
             <CardContent className="px-5 space-y-3 flex-1 flex flex-col">
-              {/* Instant Pass Scanner Bar */}
+              {/* Quick search */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -275,13 +275,13 @@ export function OverviewBento({
                 <input
                   value={scanQuery}
                   onChange={(e) => setScanQuery(e.target.value)}
-                  placeholder="Scan Pass #ID or search athlete..."
+                  placeholder="Search Pass #ID or member..."
                   className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
                 />
                 <span className="font-mono text-[10px] text-muted-foreground">ENTER</span>
               </form>
 
-              {/* Queue Rows */}
+              {/* Member rows */}
               <div className="space-y-2 flex-1">
                 {urgentQueue.map((m) => {
                   const isExpired = m.status !== 'Active'
@@ -335,7 +335,7 @@ export function OverviewBento({
                 {urgentQueue.length === 0 && (
                   <div className="py-14 text-center text-xs text-muted-foreground space-y-2.5">
                     <Progress value={100} className="w-24 mx-auto h-1.5 [&>div]:bg-[#3DDC97]" />
-                    <p>{scanQuery ? 'No athletes match that pass query.' : 'All studio passes are active and healthy.'}</p>
+                    <p>{scanQuery ? 'No members match that search.' : 'All member passes are active.'}</p>
                   </div>
                 )}
               </div>

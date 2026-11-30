@@ -55,7 +55,7 @@ jpackage --type app-image `
     --name GymSync `
     --app-version $Version `
     --vendor "DIT 2-3 Group 3" `
-    --description "GymSync Front Desk & Workout Operations Console" `
+    --description "GymSync Front Desk & Workout App" `
     --input $InputDir `
     --main-jar GymSync.jar `
     --main-class GymsyncServer `
@@ -70,12 +70,12 @@ if (Test-Path $SchemaFile) {
 }
 
 $ReadmeContent = @"
-GymSync v$Version — Front Desk & Workout Operations Console
-=========================================================
+GymSync v$Version - Front Desk & Workout App
+============================================
 
 Quick Start (Windows):
 1. Extract this entire folder anywhere on your PC.
-2. Double-click GymSync.exe (Java is already bundled — no install needed).
+2. Double-click GymSync.exe (Java is already bundled, no install needed).
 3. Wait 1-2 seconds for the desktop window to appear.
 
 Demo Operator Credentials:

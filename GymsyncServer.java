@@ -85,15 +85,24 @@ public final class GymsyncServer {
         for (String exe : candidates) {
             if (exe != null && !exe.isEmpty() && Files.exists(Paths.get(exe))) {
                 try {
-                    Path profileDir = Paths.get(System.getProperty("java.io.tmpdir"), "gymsync-desktop-profile");
-                    Files.createDirectories(profileDir);
+                    Path profileDir = Paths.get(System.getProperty("java.io.tmpdir"), "gymsync-desktop-profile-v2");
+                    Path defaultDir = profileDir.resolve("Default");
+                    Files.createDirectories(defaultDir);
+                    Files.writeString(
+                            defaultDir.resolve("Preferences"),
+                            "{\"credentials_enable_service\":false,\"profile\":{\"password_manager_enabled\":false,\"password_manager_leak_detection\":false}}",
+                            StandardCharsets.UTF_8
+                    );
                     return new ProcessBuilder(
                             exe,
                             "--app=" + url,
                             "--user-data-dir=" + profileDir.toAbsolutePath(),
                             "--window-size=1400,880",
                             "--no-first-run",
-                            "--no-default-browser-check"
+                            "--no-default-browser-check",
+                            "--disable-features=PasswordLeakDetection,PasswordManagerOnboarding,AutofillServerCommunication",
+                            "--disable-save-password-bubble",
+                            "--disable-sync"
                     ).start();
                 } catch (IOException ignored) {}
             }

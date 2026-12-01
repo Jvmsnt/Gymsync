@@ -3,3 +3,4 @@ gymsync.db
 frontend/node_modules/
 release/
 build-stage/
+build/

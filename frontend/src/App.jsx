@@ -770,6 +770,7 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
 
           <form
             className="space-y-4"
+            autoComplete="off"
             onSubmit={(e) => {
               e.preventDefault()
               submitLogin(username.trim(), password)
@@ -784,6 +785,8 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="admin or staff"
+                autoComplete="off"
+                spellCheck={false}
                 className="h-11 bg-surface-2 border-input"
                 autoFocus
               />
@@ -796,10 +799,13 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
               <div className="relative">
                 <Input
                   id="login-pass"
-                  type={showPass ? 'text' : 'password'}
+                  type="text"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  style={!showPass ? { WebkitTextSecurity: 'disc' } : undefined}
                   className="h-11 pr-10 bg-surface-2 border-input"
                 />
                 <button

@@ -1,9 +1,10 @@
 @echo off
 cd /d "%~dp0"
-javac -cp ".;lib/*" gymsyncapp.java
+if not exist build mkdir build
+javac -d build -cp "lib/*" GymsyncServer.java gymsyncapp.java
 if %errorlevel% neq 0 (
     echo Build failed.
     pause
     exit /b %errorlevel%
 )
-java -cp ".;lib/*" gymsyncapp
+start "" javaw -cp "build;lib/*" GymsyncServer

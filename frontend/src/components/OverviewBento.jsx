@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 export function OverviewBento({
   members,
   report,
+  walkInStats,
   onSelectMember,
   onRenewMember,
   onNavigate,
@@ -76,9 +77,21 @@ export function OverviewBento({
               Dashboard Overview
             </h1>
           </div>
-          <p className="font-mono text-xs text-muted-foreground">
-            {todayLabel} · 1-Month Cycle Active
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            {walkInStats && (
+              <button
+                onClick={() => onNavigate('walkins')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-input bg-card px-3 py-1 font-mono text-xs text-muted-foreground hover:border-volt/60 hover:text-foreground transition-colors cursor-pointer"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-volt" />
+                {walkInStats.todayCount} walk-ins today · ₱{Number(walkInStats.todayRevenue || 0).toFixed(0)}
+                <ArrowUpRight className="h-3 w-3 text-volt" />
+              </button>
+            )}
+            <p className="font-mono text-xs text-muted-foreground">
+              {todayLabel} · 1-Month Cycle Active
+            </p>
+          </div>
         </div>
       </BlurFade>
 

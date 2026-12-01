@@ -162,6 +162,11 @@ public final class GymsyncServer {
                     repo.saveUser(u, b.getOrDefault("password", "").trim());
                     LocalDate start = LocalDate.now();
                     repo.addMembership(u.userId, start, start.plusMonths(1));
+                    String rawWalkInId = b.getOrDefault("fromWalkInId", "").trim();
+                    if (!rawWalkInId.isEmpty()) {
+                        int walkInId = parsePositiveInt(rawWalkInId, "walk-in ID");
+                        repo.markWalkInUpgraded(walkInId, u.userId);
+                    }
                     sendJson(ex, 201, obj("member", memberDetailJson(u, start)));
                     return;
                 }
@@ -220,6 +225,93 @@ public final class GymsyncServer {
                 }
                 if ("DELETE".equals(method)) {
                     repo.deleteUser(id);
+                    sendJson(ex, 200, obj("deleted", true));
+                    return;
+                }
+            }
+
+            if ("/api/walkins".equals(path)) {
+                if ("GET".equals(method)) {
+                    LocalDate today = LocalDate.now();
+                    List<String> items = new ArrayList<>();
+                    int todayCount = 0;
+                    int insideCount = 0;
+                    double todayRevenue = 0.0;
+                    double totalRevenue = 0.0;
+                    for (gymsyncapp.WalkInVisit w : repo.getWalkIns()) {
+                        items.add(walkInJson(w));
+                        totalRevenue += w.feePaid;
+                        if (today.equals(w.visitDate)) {
+                            todayCount++;
+                            todayRevenue += w.feePaid;
+                        }
+                        if (w.isCheckedIn()) insideCount++;
+                    }
+                    sendJson(ex, 200, obj(
+                            "walkIns", arr(items),
+                            "todayCount", todayCount,
+                            "insideCount", insideCount,
+                            "todayRevenue", Math.round(todayRevenue * 100.0) / 100.0,
+                            "totalRevenue", Math.round(totalRevenue * 100.0) / 100.0
+                    ));
+                    return;
+                }
+                if ("POST".equals(method)) {
+                    Map<String, String> b = parseFlatJson(readBody(ex));
+                    String fullName = b.getOrDefault("fullName", "").trim();
+                    if (fullName.isEmpty()) {
+                        sendError(ex, 400, "Guest full name is required.");
+                        return;
+                    }
+                    if (fullName.length() > 120) {
+                        sendError(ex, 400, "Guest full name must be 120 characters or fewer.");
+                        return;
+                    }
+                    String contactNo = b.getOrDefault("contactNo", "").trim();
+                    String notes = b.getOrDefault("notes", "").trim();
+                    String feeRaw = b.getOrDefault("feePaid", "80").trim();
+                    double feePaid;
+                    try {
+                        feePaid = feeRaw.isEmpty() ? 80.0 : Double.parseDouble(feeRaw);
+                        if (Double.isNaN(feePaid) || Double.isInfinite(feePaid) || feePaid < 0) {
+                            throw new IllegalArgumentException();
+                        }
+                    } catch (Exception badFee) {
+                        sendError(ex, 400, "Day pass fee must be a valid non-negative number.");
+                        return;
+                    }
+                    gymsyncapp.WalkInVisit created = repo.addWalkIn(fullName, contactNo, feePaid, notes);
+                    sendJson(ex, 201, obj("walkIn", walkInJson(created)));
+                    return;
+                }
+            }
+
+            if (path.startsWith("/api/walkins/")) {
+                String rest = path.substring("/api/walkins/".length());
+                if (rest.endsWith("/checkout") && "POST".equals(method)) {
+                    int id = parsePositiveInt(rest.substring(0, rest.length() - "/checkout".length()), "walk-in ID");
+                    gymsyncapp.WalkInVisit target = repo.getWalkInById(id);
+                    if (target == null) { sendError(ex, 404, "Walk-in guest not found."); return; }
+                    repo.checkOutWalkIn(id);
+                    sendJson(ex, 200, obj("walkIn", walkInJson(target)));
+                    return;
+                }
+                if (rest.endsWith("/upgrade") && "POST".equals(method)) {
+                    int id = parsePositiveInt(rest.substring(0, rest.length() - "/upgrade".length()), "walk-in ID");
+                    gymsyncapp.WalkInVisit target = repo.getWalkInById(id);
+                    if (target == null) { sendError(ex, 404, "Walk-in guest not found."); return; }
+                    Map<String, String> b = parseFlatJson(readBody(ex));
+                    int userId = parsePositiveInt(b.getOrDefault("userId", ""), "member ID");
+                    if (findMember(userId) == null) { sendError(ex, 404, "Member not found."); return; }
+                    repo.markWalkInUpgraded(id, userId);
+                    sendJson(ex, 200, obj("walkIn", walkInJson(target)));
+                    return;
+                }
+                int id = parsePositiveInt(rest, "walk-in ID");
+                gymsyncapp.WalkInVisit existing = repo.getWalkInById(id);
+                if (existing == null) { sendError(ex, 404, "Walk-in guest not found."); return; }
+                if ("DELETE".equals(method)) {
+                    repo.deleteWalkIn(id);
                     sendJson(ex, 200, obj("deleted", true));
                     return;
                 }
@@ -529,6 +621,18 @@ public final class GymsyncServer {
                 for (Map.Entry<YearMonth, Integer> e : monthly.entrySet()) {
                     monthlyArr.add(obj("month", e.getKey().toString(), "count", e.getValue()));
                 }
+                int walkInsToday = 0;
+                int walkInsInside = 0;
+                double walkInRevenueToday = 0.0;
+                double walkInRevenueTotal = 0.0;
+                for (gymsyncapp.WalkInVisit w : repo.getWalkIns()) {
+                    walkInRevenueTotal += w.feePaid;
+                    if (today.equals(w.visitDate)) {
+                        walkInsToday++;
+                        walkInRevenueToday += w.feePaid;
+                    }
+                    if (w.isCheckedIn()) walkInsInside++;
+                }
                 sendJson(ex, 200, obj(
                         "totalMembers", total,
                         "activeCount", activeCount,
@@ -537,7 +641,11 @@ public final class GymsyncServer {
                         "activeShare", activeShare,
                         "expiredShare", expiredShare,
                         "expiringSoon", arr(expSoon),
-                        "monthlyRenewals", arr(monthlyArr)
+                        "monthlyRenewals", arr(monthlyArr),
+                        "walkInsToday", walkInsToday,
+                        "walkInsInside", walkInsInside,
+                        "walkInRevenueToday", Math.round(walkInRevenueToday * 100.0) / 100.0,
+                        "walkInRevenueTotal", Math.round(walkInRevenueTotal * 100.0) / 100.0
                 ));
                 return;
             }
@@ -842,6 +950,22 @@ public final class GymsyncServer {
         );
     }
 
+    private String walkInJson(gymsyncapp.WalkInVisit w) {
+        return obj(
+                "walkinId", w.walkinId,
+                "fullName", w.fullName != null ? w.fullName : "",
+                "contactNo", w.contactNo != null ? w.contactNo : "",
+                "feePaid", w.feePaid,
+                "visitDate", w.visitDate != null ? w.visitDate.toString() : "",
+                "timeIn", w.timeIn != null ? w.timeIn : "",
+                "timeOut", w.timeOut != null ? w.timeOut : "",
+                "notes", w.notes != null ? w.notes : "",
+                "checkedIn", w.isCheckedIn(),
+                "upgradedUserId", w.upgradedUserId,
+                "upgraded", w.isUpgraded()
+        );
+    }
+
     private String buildReportsCsv() {
         LocalDate today = LocalDate.now();
         int active = 0, expired = 0;
@@ -864,6 +988,19 @@ public final class GymsyncServer {
         sb.append("Expired,").append(expired).append(',').append(total > 0 ? String.format(Locale.ROOT, "%.1f%%", (expired * 100.0) / total) : "0%").append('\n');
         sb.append("\nReport 2: Expiring Within 7 Days\nMember,End Date,Days\n");
         for (String[] r : expSoon) sb.append('"').append(r[0].replace("\"", "\"\"")).append("\",").append(r[1]).append(',').append(r[2]).append('\n');
+        sb.append("\nReport 3: Walk-In Guest Log\nID,Guest Name,Contact,Visit Date,Time In,Time Out,Fee Paid,Upgraded\n");
+        for (gymsyncapp.WalkInVisit w : repo.getWalkIns()) {
+            String nameEsc = (w.fullName != null ? w.fullName : "").replace("\"", "\"\"");
+            String contactEsc = (w.contactNo != null ? w.contactNo : "").replace("\"", "\"\"");
+            sb.append(w.walkinId).append(',')
+                    .append('"').append(nameEsc).append("\",")
+                    .append('"').append(contactEsc).append("\",")
+                    .append(w.visitDate != null ? w.visitDate : "").append(',')
+                    .append('"').append(w.timeIn != null ? w.timeIn : "").append("\",")
+                    .append('"').append(w.timeOut != null ? w.timeOut : "").append("\",")
+                    .append(String.format(Locale.ROOT, "%.2f", w.feePaid)).append(',')
+                    .append(w.isUpgraded() ? "Yes (#" + w.upgradedUserId + ")" : "No").append('\n');
+        }
         return sb.toString();
     }
 

@@ -12,7 +12,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.*;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -254,6 +256,26 @@ public final class gymsyncapp extends JFrame {
         public String reps;
     }
 
+    public static class WalkInVisit {
+        public int walkinId;
+        public String fullName;
+        public String contactNo;
+        public double feePaid;
+        public LocalDate visitDate;
+        public String timeIn;
+        public String timeOut;
+        public String notes;
+        public Integer upgradedUserId;
+
+        public boolean isCheckedIn() {
+            return timeOut == null || timeOut.trim().isEmpty();
+        }
+
+        public boolean isUpgraded() {
+            return upgradedUserId != null && upgradedUserId > 0;
+        }
+    }
+
     // 2. Security, validation, and business logic
 
     public static class SecurityUtil {
@@ -465,15 +487,20 @@ public final class gymsyncapp extends JFrame {
             return conn;
         }
 
+        private static final DateTimeFormatter WALKIN_TIME_FMT =
+                DateTimeFormatter.ofPattern("hh:mm a", Locale.US);
+
         private final List<User> users = new ArrayList<>();
         private final List<Membership> memberships = new ArrayList<>();
         private final List<Exercise> exercises = new ArrayList<>();
         private final List<WorkoutPlan> workoutPlans = new ArrayList<>();
+        private final List<WalkInVisit> walkIns = new ArrayList<>();
         private int nextUserId = 1;
         private int nextMembershipId = 1;
         private int nextExerciseId = 1;
         private int nextPlanId = 1;
         private int nextPlanExId = 1;
+        private int nextWalkInId = 1;
 
         public void initializeDatabase() {
             seedInMemoryDefaults();
@@ -548,6 +575,17 @@ public final class gymsyncapp extends JFrame {
                         "reps VARCHAR(25) NOT NULL," +
                         "FOREIGN KEY (workout_plan_id) REFERENCES WorkoutPlan(workout_plan_id) ON DELETE CASCADE," +
                         "FOREIGN KEY (exercise_id) REFERENCES Exercise(exercise_id) ON DELETE RESTRICT)" + tableSuffix);
+                st.execute("CREATE TABLE IF NOT EXISTS WalkInVisit (" +
+                        "walkin_id " + pkAuto + "," +
+                        "full_name VARCHAR(120) NOT NULL," +
+                        "contact_no VARCHAR(25) NULL," +
+                        "fee_paid DECIMAL(10,2) NOT NULL DEFAULT 80.00," +
+                        "visit_date DATE NOT NULL," +
+                        "time_in VARCHAR(20) NOT NULL," +
+                        "time_out VARCHAR(20) NULL," +
+                        "notes VARCHAR(255) NULL," +
+                        "upgraded_user_id INTEGER NULL," +
+                        "FOREIGN KEY (upgraded_user_id) REFERENCES User(user_id) ON DELETE SET NULL)" + tableSuffix);
             }
         }
 
@@ -624,6 +662,22 @@ public final class gymsyncapp extends JFrame {
                             ps.setString(6, wpe.reps);
                             ps.executeUpdate();
                         }
+                    }
+                }
+                for (WalkInVisit w : walkIns) {
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "INSERT INTO WalkInVisit (walkin_id, full_name, contact_no, fee_paid, visit_date, time_in, time_out, notes, upgraded_user_id) VALUES (?,?,?,?,?,?,?,?,?)")) {
+                        ps.setInt(1, w.walkinId);
+                        ps.setString(2, w.fullName);
+                        ps.setString(3, w.contactNo);
+                        ps.setDouble(4, w.feePaid);
+                        ps.setString(5, w.visitDate.toString());
+                        ps.setString(6, w.timeIn);
+                        ps.setString(7, w.timeOut);
+                        ps.setString(8, w.notes);
+                        if (w.upgradedUserId != null) ps.setInt(9, w.upgradedUserId);
+                        else ps.setNull(9, Types.INTEGER);
+                        ps.executeUpdate();
                     }
                 }
                 conn.commit();
@@ -739,6 +793,26 @@ public final class gymsyncapp extends JFrame {
                     nextPlanExId = Math.max(nextPlanExId, wpe.id + 1);
                 }
             }
+
+            walkIns.clear();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT * FROM WalkInVisit ORDER BY visit_date DESC, walkin_id DESC")) {
+                while (rs.next()) {
+                    WalkInVisit w = new WalkInVisit();
+                    w.walkinId = rs.getInt("walkin_id");
+                    w.fullName = rs.getString("full_name");
+                    w.contactNo = rs.getString("contact_no");
+                    w.feePaid = rs.getDouble("fee_paid");
+                    w.visitDate = parseSqlDate(rs.getString("visit_date"), LocalDate.now());
+                    w.timeIn = rs.getString("time_in");
+                    w.timeOut = rs.getString("time_out");
+                    w.notes = rs.getString("notes");
+                    Object upgObj = rs.getObject("upgraded_user_id");
+                    w.upgradedUserId = (upgObj instanceof Number) ? ((Number) upgObj).intValue() : null;
+                    walkIns.add(w);
+                    nextWalkInId = Math.max(nextWalkInId, w.walkinId + 1);
+                }
+            }
         }
 
         private void seedInMemoryDefaults() {
@@ -840,6 +914,27 @@ public final class gymsyncapp extends JFrame {
             addSeedPlanExercise(planAngela, 1, "Wednesday", 4, "10-12");
             addSeedPlanExercise(planAngela, 7, "Friday", 4, "10-12");
             addSeedPlanExercise(planAngela, 14, "Friday", 3, "12-15");
+
+            addSeedWalkIn("Rafael Santos", "0917-821-4401", 80.0, today, "08:15 AM", null, "Upper body & treadmill day pass", null);
+            addSeedWalkIn("Bea Navarro", "0927-412-9088", 80.0, today, "07:05 AM", "08:40 AM", "First-time guest trial", null);
+            addSeedWalkIn("Jericho Bautista", "0995-330-1182", 100.0, today.minusDays(1), "05:30 PM", "07:10 PM", "Drop-in visitor (day pass)", null);
+            addSeedWalkIn("Camille Aquino", "0915-774-2055", 80.0, today.minusDays(2), "06:20 PM", "07:55 PM", "Day pass guest", null);
+        }
+
+        private void addSeedWalkIn(String fullName, String contactNo, double feePaid,
+                                   LocalDate visitDate, String timeIn, String timeOut,
+                                   String notes, Integer upgradedUserId) {
+            WalkInVisit w = new WalkInVisit();
+            w.walkinId = nextWalkInId++;
+            w.fullName = fullName;
+            w.contactNo = contactNo;
+            w.feePaid = feePaid;
+            w.visitDate = visitDate;
+            w.timeIn = timeIn;
+            w.timeOut = timeOut;
+            w.notes = notes;
+            w.upgradedUserId = upgradedUserId;
+            walkIns.add(w);
         }
 
         private WorkoutPlan addSeedWorkoutPlan(int userId, String planType, String goal, LocalDate dateCreated) {
@@ -1225,6 +1320,101 @@ public final class gymsyncapp extends JFrame {
                     } finally {
                         conn.setAutoCommit(prevAutoCommit);
                     }
+                } catch (SQLException sqlEx) {
+                    logSqlError("JDBC write", sqlEx);
+                }
+            }
+        }
+
+        public List<WalkInVisit> getWalkIns() {
+            return walkIns.stream()
+                    .sorted(Comparator.comparing((WalkInVisit w) -> w.visitDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparingInt((WalkInVisit w) -> w.walkinId).reversed())
+                    .collect(Collectors.toList());
+        }
+
+        public WalkInVisit getWalkInById(int walkinId) {
+            return walkIns.stream().filter(w -> w.walkinId == walkinId).findFirst().orElse(null);
+        }
+
+        public WalkInVisit addWalkIn(String fullName, String contactNo, double feePaid, String notes) {
+            WalkInVisit w = new WalkInVisit();
+            w.walkinId = nextWalkInId++;
+            w.fullName = fullName != null ? fullName.trim() : "";
+            w.contactNo = contactNo != null ? contactNo.trim() : "";
+            w.feePaid = Math.round(feePaid * 100.0) / 100.0;
+            w.visitDate = LocalDate.now();
+            w.timeIn = LocalTime.now().format(WALKIN_TIME_FMT);
+            w.timeOut = null;
+            w.notes = notes != null ? notes.trim() : "";
+            w.upgradedUserId = null;
+            walkIns.add(0, w);
+            if (jdbcAvailable) {
+                try (Connection conn = openConnection();
+                     PreparedStatement ps = conn.prepareStatement(
+                             "INSERT INTO WalkInVisit (walkin_id, full_name, contact_no, fee_paid, visit_date, time_in, time_out, notes, upgraded_user_id) VALUES (?,?,?,?,?,?,?,?,?)")) {
+                    ps.setInt(1, w.walkinId);
+                    ps.setString(2, w.fullName);
+                    ps.setString(3, w.contactNo);
+                    ps.setDouble(4, w.feePaid);
+                    ps.setString(5, w.visitDate.toString());
+                    ps.setString(6, w.timeIn);
+                    ps.setString(7, null);
+                    ps.setString(8, w.notes);
+                    ps.setNull(9, Types.INTEGER);
+                    ps.executeUpdate();
+                } catch (SQLException sqlEx) {
+                    logSqlError("JDBC write", sqlEx);
+                }
+            }
+            return w;
+        }
+
+        public WalkInVisit checkOutWalkIn(int walkinId) {
+            WalkInVisit w = getWalkInById(walkinId);
+            if (w == null) return null;
+            if (w.isCheckedIn()) {
+                w.timeOut = LocalTime.now().format(WALKIN_TIME_FMT);
+                if (jdbcAvailable) {
+                    try (Connection conn = openConnection();
+                         PreparedStatement ps = conn.prepareStatement(
+                                 "UPDATE WalkInVisit SET time_out=? WHERE walkin_id=?")) {
+                        ps.setString(1, w.timeOut);
+                        ps.setInt(2, walkinId);
+                        ps.executeUpdate();
+                    } catch (SQLException sqlEx) {
+                        logSqlError("JDBC write", sqlEx);
+                    }
+                }
+            }
+            return w;
+        }
+
+        public WalkInVisit markWalkInUpgraded(int walkinId, int userId) {
+            WalkInVisit w = getWalkInById(walkinId);
+            if (w == null) return null;
+            w.upgradedUserId = userId;
+            if (jdbcAvailable) {
+                try (Connection conn = openConnection();
+                     PreparedStatement ps = conn.prepareStatement(
+                             "UPDATE WalkInVisit SET upgraded_user_id=? WHERE walkin_id=?")) {
+                    ps.setInt(1, userId);
+                    ps.setInt(2, walkinId);
+                    ps.executeUpdate();
+                } catch (SQLException sqlEx) {
+                    logSqlError("JDBC write", sqlEx);
+                }
+            }
+            return w;
+        }
+
+        public void deleteWalkIn(int walkinId) {
+            walkIns.removeIf(w -> w.walkinId == walkinId);
+            if (jdbcAvailable) {
+                try (Connection conn = openConnection();
+                     PreparedStatement ps = conn.prepareStatement("DELETE FROM WalkInVisit WHERE walkin_id=?")) {
+                    ps.setInt(1, walkinId);
+                    ps.executeUpdate();
                 } catch (SQLException sqlEx) {
                     logSqlError("JDBC write", sqlEx);
                 }
@@ -1673,9 +1863,12 @@ public final class gymsyncapp extends JFrame {
         public Component getTableCellRendererComponent(JTable table, Object value,
                                                        boolean isSelected, boolean hasFocus, int row, int column) {
             final String st = value != null ? value.toString() : "";
-            final boolean isAct = "Active".equalsIgnoreCase(st);
+            final boolean isAct = "Active".equalsIgnoreCase(st) || "Inside".equalsIgnoreCase(st);
+            final boolean isUpgraded = "Upgraded".equalsIgnoreCase(st);
+            final boolean isOut = "Checked Out".equalsIgnoreCase(st);
             final boolean isExpSoon = st.toLowerCase(Locale.ROOT).contains("expiring");
-            JLabel lbl = new JLabel(isAct ? "Active" : (isExpSoon ? "Expiring" : "Expired"), SwingConstants.CENTER) {
+            final String label = isUpgraded ? "Upgraded" : (isOut ? "Checked Out" : ("Inside".equalsIgnoreCase(st) ? "Inside" : (isAct ? "Active" : (isExpSoon ? "Expiring" : "Expired"))));
+            JLabel lbl = new JLabel(label, SwingConstants.CENTER) {
                 @Override
                 protected void paintComponent(Graphics g) {
                     Graphics2D g2 = (Graphics2D) g.create();
@@ -1686,6 +1879,10 @@ public final class gymsyncapp extends JFrame {
                     Color pillBg;
                     if (isAct) {
                         pillBg = darkMode ? new Color(16, 185, 129, 36) : new Color(236, 253, 245);
+                    } else if (isUpgraded) {
+                        pillBg = darkMode ? new Color(59, 130, 246, 38) : new Color(239, 246, 255);
+                    } else if (isOut) {
+                        pillBg = CARD_HIGHLIGHT;
                     } else if (isExpSoon) {
                         pillBg = darkMode ? new Color(245, 158, 11, 38) : new Color(254, 243, 199);
                     } else {
@@ -1698,7 +1895,7 @@ public final class gymsyncapp extends JFrame {
                 }
             };
             lbl.setFont(new Font("SansSerif", Font.BOLD, 11));
-            lbl.setForeground(isAct ? NEON_EMERALD : (isExpSoon ? AMBER_GOLD : CORAL_RED));
+            lbl.setForeground(isAct ? NEON_EMERALD : (isUpgraded ? ELECTRIC_INDIGO : (isOut ? TEXT_SECONDARY : (isExpSoon ? AMBER_GOLD : CORAL_RED))));
             return lbl;
         }
     }
@@ -2682,6 +2879,7 @@ public final class gymsyncapp extends JFrame {
     private JPanel buildStaffDashboard() {
         LinkedHashMap<String, JPanel> screens = new LinkedHashMap<>();
         screens.put("Member Check-In", buildFrontDeskMemberTab(false));
+        screens.put("Walk-In Guests", buildWalkInTab(false));
         screens.put("Expiry Alerts", buildAlertListTab());
         screens.put("Workout Coach", buildStaffWorkoutHelperTab());
         return buildAppShell("Front Desk Operator", screens);
@@ -2690,6 +2888,7 @@ public final class gymsyncapp extends JFrame {
     private JPanel buildAdminDashboard() {
         LinkedHashMap<String, JPanel> screens = new LinkedHashMap<>();
         screens.put("Member Check-In & Renewals", buildFrontDeskMemberTab(true));
+        screens.put("Walk-In Guests", buildWalkInTab(true));
         screens.put("Analytics & Reports", buildReportsTab());
         screens.put("Exercise Library", buildExerciseLibraryTab());
         screens.put("Staff Accounts", buildAdminUserManagementTab());
@@ -2918,11 +3117,244 @@ public final class gymsyncapp extends JFrame {
         return container;
     }
 
+    private JPanel buildWalkInTab(boolean allowDelete) {
+        JPanel container = new JPanel(new BorderLayout(0, 14));
+        container.setBackground(BG_OBSIDIAN);
+        container.setBorder(new EmptyBorder(16, 20, 16, 20));
+
+        JPanel kpiStrip = new JPanel(new GridLayout(1, 3, 12, 0));
+        kpiStrip.setOpaque(false);
+
+        // Quick check-in form bar
+        JPanel checkInCard = createCardPanel(new BorderLayout(12, 8));
+        checkInCard.setBorder(new EmptyBorder(12, 14, 12, 14));
+        JLabel formTitle = new JLabel("Quick Walk-In Check-In (No Account Required)");
+        formTitle.setFont(new Font("SansSerif", Font.BOLD, 12));
+        formTitle.setForeground(TEXT_PRIMARY);
+
+        JPanel fieldsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        fieldsRow.setOpaque(false);
+        JTextField tfName = createStyledTextField("");
+        tfName.setColumns(16);
+        tfName.putClientProperty("JTextField.placeholderText", "Guest full name *");
+        JTextField tfContact = createStyledTextField("");
+        tfContact.setColumns(12);
+        tfContact.putClientProperty("JTextField.placeholderText", "Contact (optional)");
+        JTextField tfFee = createStyledTextField("80");
+        tfFee.setColumns(6);
+        tfFee.putClientProperty("JTextField.placeholderText", "Fee");
+        JTextField tfNotes = createStyledTextField("");
+        tfNotes.setColumns(16);
+        tfNotes.putClientProperty("JTextField.placeholderText", "Notes (optional)");
+        JButton btnCheckIn = createPrimaryButton("Check In Guest", VectorIcon.Kind.PLUS);
+
+        fieldsRow.add(tfName);
+        fieldsRow.add(tfContact);
+        fieldsRow.add(new JLabel("Fee (PHP):"));
+        fieldsRow.add(tfFee);
+        fieldsRow.add(tfNotes);
+        checkInCard.add(formTitle, BorderLayout.NORTH);
+        checkInCard.add(fieldsRow, BorderLayout.CENTER);
+        checkInCard.add(btnCheckIn, BorderLayout.EAST);
+
+        // Filter & action toolbar
+        JPanel toolbar = createCardPanel(new BorderLayout(12, 0));
+        toolbar.setBorder(new EmptyBorder(10, 14, 10, 14));
+
+        JPanel leftTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        leftTools.setOpaque(false);
+        JTextField searchField = createStyledTextField("");
+        searchField.setColumns(18);
+        searchField.putClientProperty("JTextField.placeholderText", "Search guest or phone...");
+        searchField.putClientProperty("JTextField.leadingIcon", new VectorIcon(VectorIcon.Kind.SEARCH, 15, TEXT_MUTED));
+        searchField.putClientProperty("JTextField.showClearButton", true);
+
+        ButtonGroup filterGroup = new ButtonGroup();
+        JToggleButton pillToday = createFilterPill("Today", true);
+        JToggleButton pillInside = createFilterPill("Inside", false);
+        JToggleButton pillAll = createFilterPill("All", false);
+        for (JToggleButton p : new JToggleButton[]{pillToday, pillInside, pillAll}) {
+            filterGroup.add(p);
+        }
+        leftTools.add(searchField);
+        leftTools.add(Box.createHorizontalStrut(4));
+        leftTools.add(pillToday);
+        leftTools.add(pillInside);
+        leftTools.add(pillAll);
+
+        JPanel rightActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightActions.setOpaque(false);
+        JButton btnTimeOut = createSecondaryButton("Time Out", VectorIcon.Kind.CHECK, NEON_EMERALD);
+        JButton btnUpgrade = createSecondaryButton("Upgrade to Monthly", VectorIcon.Kind.REFRESH, ELECTRIC_INDIGO);
+        JButton btnDelete = allowDelete ? createDangerButton("Delete", VectorIcon.Kind.TRASH) : null;
+        rightActions.add(btnTimeOut);
+        rightActions.add(btnUpgrade);
+        if (btnDelete != null) rightActions.add(btnDelete);
+
+        toolbar.add(leftTools, BorderLayout.WEST);
+        toolbar.add(rightActions, BorderLayout.EAST);
+
+        JPanel northWrap = new JPanel(new BorderLayout(0, 10));
+        northWrap.setOpaque(false);
+        JPanel topBars = new JPanel(new BorderLayout(0, 10));
+        topBars.setOpaque(false);
+        topBars.add(checkInCard, BorderLayout.NORTH);
+        topBars.add(toolbar, BorderLayout.SOUTH);
+        northWrap.add(kpiStrip, BorderLayout.NORTH);
+        northWrap.add(topBars, BorderLayout.SOUTH);
+
+        String[] cols = {"ID", "Guest Name", "Contact", "Date", "Time In", "Time Out", "Fee (PHP)", "Status", "Notes"};
+        DefaultTableModel model = new DefaultTableModel(cols, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        JTable table = new JTable(model);
+        styleModernTable(table);
+        table.getColumnModel().getColumn(7).setCellRenderer(new StatusBadgeRenderer());
+        int[] widths = {44, 150, 115, 92, 82, 82, 84, 96, 175};
+        for (int c = 0; c < widths.length; c++) {
+            table.getColumnModel().getColumn(c).setPreferredWidth(widths[c]);
+        }
+
+        final Runnable[] refreshRef = new Runnable[1];
+        refreshRef[0] = () -> {
+            LocalDate today = LocalDate.now();
+            String q = searchField.getText().trim().toLowerCase(Locale.ROOT);
+            String mode = pillInside.isSelected() ? "inside" : (pillAll.isSelected() ? "all" : "today");
+
+            List<WalkInVisit> all = repo.getWalkIns();
+            int todayCount = 0;
+            int insideCount = 0;
+            double todayFees = 0.0;
+            for (WalkInVisit w : all) {
+                if (today.equals(w.visitDate)) {
+                    todayCount++;
+                    todayFees += w.feePaid;
+                }
+                if (w.isCheckedIn()) insideCount++;
+            }
+
+            kpiStrip.removeAll();
+            kpiStrip.add(createKpiStatCard("TODAY'S WALK-INS", String.valueOf(todayCount), "Day pass guests today", TEXT_MUTED, VectorIcon.Kind.USERS));
+            kpiStrip.add(createKpiStatCard("CURRENTLY INSIDE", String.valueOf(insideCount), "Not yet timed out", NEON_EMERALD, VectorIcon.Kind.CHECK));
+            kpiStrip.add(createKpiStatCard("TODAY'S WALK-IN FEES (PHP)", String.format(Locale.US, "%.2f", todayFees), "Collected day passes", AMBER_GOLD, VectorIcon.Kind.CHART));
+            kpiStrip.revalidate();
+            kpiStrip.repaint();
+
+            model.setRowCount(0);
+            for (WalkInVisit w : all) {
+                if ("today".equals(mode) && !today.equals(w.visitDate)) continue;
+                if ("inside".equals(mode) && !w.isCheckedIn()) continue;
+                if (!q.isEmpty()) {
+                    String hay = (w.fullName + " " + (w.contactNo != null ? w.contactNo : "") + " " + (w.notes != null ? w.notes : "")).toLowerCase(Locale.ROOT);
+                    if (!hay.contains(q)) continue;
+                }
+                String st = w.isUpgraded() ? "Upgraded" : (w.isCheckedIn() ? "Inside" : "Checked Out");
+                model.addRow(new Object[]{
+                        w.walkinId,
+                        w.fullName,
+                        (w.contactNo != null && !w.contactNo.isEmpty()) ? w.contactNo : "-",
+                        w.visitDate != null ? w.visitDate.toString() : "",
+                        w.timeIn != null ? w.timeIn : "",
+                        w.timeOut != null ? w.timeOut : "-",
+                        String.format(Locale.US, "%.2f", w.feePaid),
+                        st,
+                        (w.notes != null && !w.notes.isEmpty()) ? w.notes : "-"
+                });
+            }
+            if (table.getRowCount() > 0) table.setRowSelectionInterval(0, 0);
+        };
+
+        btnCheckIn.addActionListener(e -> {
+            String name = tfName.getText().trim();
+            if (name.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Guest full name is required.", "Validation Error", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            double fee;
+            try {
+                fee = Double.parseDouble(tfFee.getText().trim());
+                if (Double.isNaN(fee) || Double.isInfinite(fee) || fee < 0) throw new NumberFormatException();
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(this, "Day fee must be a valid non-negative number.", "Validation Error", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            repo.addWalkIn(name, tfContact.getText().trim(), fee, tfNotes.getText().trim());
+            tfName.setText("");
+            tfContact.setText("");
+            tfFee.setText("80");
+            tfNotes.setText("");
+            refreshRef[0].run();
+        });
+
+        btnTimeOut.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0) return;
+            int id = (int) model.getValueAt(row, 0);
+            repo.checkOutWalkIn(id);
+            refreshRef[0].run();
+        });
+
+        btnUpgrade.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0) return;
+            int id = (int) model.getValueAt(row, 0);
+            WalkInVisit w = repo.getWalkInById(id);
+            if (w == null) return;
+            if (w.isUpgraded()) {
+                JOptionPane.showMessageDialog(this, "This walk-in guest has already been upgraded to a monthly member.", "Already Upgraded", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            String[] parts = w.fullName.trim().split("\\s+", 2);
+            String first = parts.length > 0 ? parts[0] : "";
+            String last = parts.length > 1 ? parts[1] : "";
+            showMemberRegistrationDialog(null, first, last, w.contactNo, w.walkinId, refreshRef[0]);
+        });
+
+        if (btnDelete != null) {
+            btnDelete.addActionListener(e -> {
+                int row = table.getSelectedRow();
+                if (row < 0) return;
+                int id = (int) model.getValueAt(row, 0);
+                String name = String.valueOf(model.getValueAt(row, 1));
+                int confirm = JOptionPane.showConfirmDialog(this,
+                        "Delete walk-in record #" + id + " (" + name + ")?",
+                        "Confirm Delete", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                if (confirm == JOptionPane.YES_OPTION) {
+                    repo.deleteWalkIn(id);
+                    refreshRef[0].run();
+                }
+            });
+        }
+
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { refreshRef[0].run(); }
+            @Override public void removeUpdate(DocumentEvent e) { refreshRef[0].run(); }
+            @Override public void changedUpdate(DocumentEvent e) { refreshRef[0].run(); }
+        });
+        for (JToggleButton p : new JToggleButton[]{pillToday, pillInside, pillAll}) {
+            p.addActionListener(e -> refreshRef[0].run());
+        }
+
+        refreshRef[0].run();
+        container.putClientProperty("onTabSelected", refreshRef[0]);
+        container.add(northWrap, BorderLayout.NORTH);
+        container.add(wrapTableScrollPane(table), BorderLayout.CENTER);
+        return container;
+    }
+
     private void showMemberRegistrationDialog(User existing, Runnable onComplete) {
+        showMemberRegistrationDialog(existing, "", "", "09", null, onComplete);
+    }
+
+    private void showMemberRegistrationDialog(User existing, String prefillFirst, String prefillLast,
+                                              String prefillContact, Integer upgradeWalkInId, Runnable onComplete) {
         boolean isNew = (existing == null);
-        JDialog dlg = new JDialog(this, isNew
-                ? "Register New Gym Member (+ Automatic 1-Month Pass)"
-                : "Edit Member Profile - " + existing.getFullName(), true);
+        String dlgTitle = isNew
+                ? (upgradeWalkInId != null
+                        ? "Upgrade Walk-In to Monthly Member (+ 1-Month Pass)"
+                        : "Register New Gym Member (+ Automatic 1-Month Pass)")
+                : "Edit Member Profile - " + existing.getFullName();
+        JDialog dlg = new JDialog(this, dlgTitle, true);
         dlg.setSize(580, 640);
         dlg.setLocationRelativeTo(this);
         dlg.getContentPane().setBackground(BG_OBSIDIAN);
@@ -2932,11 +3364,17 @@ public final class gymsyncapp extends JFrame {
         form.setBackground(BG_SURFACE);
         form.setBorder(new EmptyBorder(18, 24, 14, 24));
 
-        JTextField tfUsername  = createStyledTextField(isNew ? "" : existing.username);
+        String suggestedUser = "";
+        if (isNew && prefillFirst != null && !prefillFirst.trim().isEmpty()) {
+            suggestedUser = (prefillFirst.trim() + (prefillLast != null && !prefillLast.trim().isEmpty() ? "_" + prefillLast.trim().charAt(0) : ""))
+                    .toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "");
+        }
+
+        JTextField tfUsername  = createStyledTextField(isNew ? suggestedUser : existing.username);
         JPasswordField pfPass  = createStyledPasswordField();
-        JTextField tfFirst     = createStyledTextField(isNew ? "" : existing.firstName);
-        JTextField tfLast      = createStyledTextField(isNew ? "" : existing.lastName);
-        JTextField tfContact   = createStyledTextField(isNew ? "09" : existing.contactNo);
+        JTextField tfFirst     = createStyledTextField(isNew ? (prefillFirst != null ? prefillFirst : "") : existing.firstName);
+        JTextField tfLast      = createStyledTextField(isNew ? (prefillLast != null ? prefillLast : "") : existing.lastName);
+        JTextField tfContact   = createStyledTextField(isNew ? ((prefillContact != null && !prefillContact.trim().isEmpty()) ? prefillContact : "09") : existing.contactNo);
         JTextField tfBirthdate = createStyledTextField(isNew ? "" : (existing.birthdate != null ? existing.birthdate.toString() : ""));
         JComboBox<String> cbGender = createStyledComboBox(new String[]{"Male", "Female", "Other", "Prefer not to say"});
         if (!isNew && existing.gender != null) cbGender.setSelectedItem(existing.gender);
@@ -3029,7 +3467,12 @@ public final class gymsyncapp extends JFrame {
             u.fitnessLevel = (String) cbFitness.getSelectedItem();
 
             repo.saveUser(u, rawPass);
-            if (isNew) repo.addMembership(u.userId, start, end);
+            if (isNew) {
+                repo.addMembership(u.userId, start, end);
+                if (upgradeWalkInId != null) {
+                    repo.markWalkInUpgraded(upgradeWalkInId, u.userId);
+                }
+            }
             onComplete.run();
             dlg.dispose();
             JOptionPane.showMessageDialog(this,

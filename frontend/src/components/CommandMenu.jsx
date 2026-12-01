@@ -7,6 +7,7 @@ import {
   Moon,
   Shield,
   Sun,
+  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react'
@@ -33,6 +34,7 @@ export function CommandMenu({
   onNavigate,
   onSelectMember,
   onNewMember,
+  onLogWalkIn,
 }) {
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -112,6 +114,18 @@ export function CommandMenu({
         <CommandSeparator />
 
         <CommandGroup heading="Quick Desk Actions">
+          {onLogWalkIn && (
+            <CommandItem
+              onSelect={() => {
+                onOpenChange(false)
+                onLogWalkIn()
+              }}
+            >
+              <UserCheck className="h-4 w-4 text-volt" />
+              <span>Log Walk-In Guest (Day Pass)</span>
+              <CommandShortcut>G I</CommandShortcut>
+            </CommandItem>
+          )}
           <CommandItem
             onSelect={() => {
               onOpenChange(false)
@@ -151,6 +165,7 @@ export function CommandMenu({
           {[
             { id: 'overview', label: 'Dashboard', icon: LayoutDashboard, kbd: 'G D' },
             { id: 'directory', label: 'Members', icon: Users, kbd: 'G M' },
+            { id: 'walkins', label: 'Walk-Ins', icon: UserCheck, kbd: 'G I' },
             { id: 'workouts', label: 'Workouts & Exercises', icon: Dumbbell, kbd: 'G W' },
             { id: 'radar', label: 'Expiring Soon', icon: Bell, kbd: 'G R' },
             ...(isAdmin ? [{ id: 'team', label: 'Staff & Operator Accounts', icon: Shield, kbd: 'G S' }] : []),

@@ -20,6 +20,7 @@ import {
   Shield,
   ShieldCheck,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
   Zap,
@@ -67,6 +68,7 @@ import { MemberDrawer } from '@/components/MemberDrawer'
 import { CommandMenu } from '@/components/CommandMenu'
 import { OverviewBento } from '@/components/OverviewBento'
 import { MusclePreviewCard } from '@/components/MuscleMap'
+import { WalkInsView } from '@/components/WalkInsView'
 import { cn } from '@/lib/utils'
 
 async function api(path, options = {}) {
@@ -96,12 +98,15 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('overview')
 
   const [members, setMembers] = useState([])
+  const [walkIns, setWalkIns] = useState([])
+  const [walkInStats, setWalkInStats] = useState({ todayCount: 0, insideCount: 0, todayRevenue: 0, totalRevenue: 0 })
   const [report, setReport] = useState(null)
   const [drawerMember, setDrawerMember] = useState(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [memberModalOpen, setMemberModalOpen] = useState(false)
   const [editingMember, setEditingMember] = useState(null)
+  const [prefillMember, setPrefillMember] = useState(null)
   const [memberToDelete, setMemberToDelete] = useState(null)
 
   useEffect(() => {
@@ -114,9 +119,16 @@ export default function App() {
 
   const loadWorkspaceData = async () => {
     try {
-      const [mRes, rRes] = await Promise.all([api('/api/members'), api('/api/reports')])
+      const [mRes, wRes, rRes] = await Promise.all([api('/api/members'), api('/api/walkins'), api('/api/reports')])
       const list = mRes.members || []
       setMembers(list)
+      setWalkIns(wRes.walkIns || [])
+      setWalkInStats({
+        todayCount: wRes.todayCount ?? 0,
+        insideCount: wRes.insideCount ?? 0,
+        todayRevenue: wRes.todayRevenue ?? 0,
+        totalRevenue: wRes.totalRevenue ?? 0,
+      })
       setReport(rRes)
       setDrawerMember((prev) => (prev ? list.find((m) => m.userId === prev.userId) || null : null))
     } catch (e) {
@@ -186,6 +198,7 @@ export default function App() {
       items: [
         { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'directory', label: 'Directory', icon: Users, badge: members.length },
+        { id: 'walkins', label: 'Walk-Ins', icon: UserCheck, badge: walkInStats.insideCount || null },
         { id: 'radar', label: 'Expiring Soon', icon: Bell, badge: alertCount || null, alert: alertCount > 0 },
       ],
     },
@@ -415,9 +428,20 @@ export default function App() {
                 )}
 
                 <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setActiveTab('walkins')}
+                  className="border-input bg-surface-2 hover:bg-surface-3 cursor-pointer"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-volt" />
+                  Log walk-in
+                </Button>
+
+                <Button
                   size="sm"
                   onClick={() => {
                     setEditingMember(null)
+                    setPrefillMember(null)
                     setMemberModalOpen(true)
                   }}
                   className="cursor-pointer active:scale-[0.97]"
@@ -447,6 +471,7 @@ export default function App() {
                       <OverviewBento
                         members={members}
                         report={report}
+                        walkInStats={walkInStats}
                         onSelectMember={(m) => {
                           setDrawerMember(m)
                           setDrawerOpen(true)
@@ -465,6 +490,33 @@ export default function App() {
                         }}
                         onNewMember={() => {
                           setEditingMember(null)
+                          setPrefillMember(null)
+                          setMemberModalOpen(true)
+                        }}
+                      />
+                    )}
+
+                    {activeTab === 'walkins' && (
+                      <WalkInsView
+                        walkIns={walkIns}
+                        stats={walkInStats}
+                        isAdmin={isAdmin}
+                        onRefresh={loadWorkspaceData}
+                        onUpgradeToMonthly={(w) => {
+                          const parts = (w.fullName || '').trim().split(/\s+/)
+                          const firstName = parts[0] || ''
+                          const lastName = parts.slice(1).join(' ')
+                          const baseUser = (firstName + (lastName ? '_' + lastName[0] : ''))
+                            .toLowerCase()
+                            .replace(/[^a-z0-9_]/g, '')
+                          setEditingMember(null)
+                          setPrefillMember({
+                            username: baseUser,
+                            firstName,
+                            lastName,
+                            contactNo: w.contactNo || '09',
+                            fromWalkInId: w.walkinId,
+                          })
                           setMemberModalOpen(true)
                         }}
                       />
@@ -522,16 +574,23 @@ export default function App() {
           }}
           onNewMember={() => {
             setEditingMember(null)
+            setPrefillMember(null)
             setMemberModalOpen(true)
           }}
+          onLogWalkIn={() => setActiveTab('walkins')}
         />
 
         <MemberFormModal
           open={memberModalOpen}
           member={editingMember}
-          onClose={() => setMemberModalOpen(false)}
+          prefillMember={prefillMember}
+          onClose={() => {
+            setMemberModalOpen(false)
+            setPrefillMember(null)
+          }}
           onSaved={() => {
             setMemberModalOpen(false)
+            setPrefillMember(null)
             loadWorkspaceData()
           }}
         />
@@ -946,8 +1005,9 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
   )
 }
 
-function MemberFormModal({ open, member, onClose, onSaved }) {
+function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
   const isNew = !member
+  const isUpgrade = isNew && !!prefillMember?.fromWalkInId
   const [form, setForm] = useState({})
 
   useEffect(() => {
@@ -955,11 +1015,11 @@ function MemberFormModal({ open, member, onClose, onSaved }) {
       member
         ? { ...member, password: '' }
         : {
-            username: '',
+            username: prefillMember?.username || '',
             password: '',
-            firstName: '',
-            lastName: '',
-            contactNo: '09',
+            firstName: prefillMember?.firstName || '',
+            lastName: prefillMember?.lastName || '',
+            contactNo: prefillMember?.contactNo || '09',
             emergencyContactName: '',
             emergencyContactNo: '09',
             fitnessLevel: 'Beginner',
@@ -968,14 +1028,21 @@ function MemberFormModal({ open, member, onClose, onSaved }) {
             address: '',
           }
     )
-  }, [member, open])
+  }, [member, prefillMember, open])
 
   const submit = async (e) => {
     e.preventDefault()
     try {
       if (isNew) {
-        await api('/api/members', { method: 'POST', body: JSON.stringify(form) })
-        toast.success(`Registered ${form.firstName} ${form.lastName} with 1-month pass`)
+        const payload = prefillMember?.fromWalkInId
+          ? { ...form, fromWalkInId: String(prefillMember.fromWalkInId) }
+          : form
+        await api('/api/members', { method: 'POST', body: JSON.stringify(payload) })
+        toast.success(
+          isUpgrade
+            ? `Upgraded ${form.firstName} ${form.lastName} to Monthly Member`
+            : `Registered ${form.firstName} ${form.lastName} with 1-month pass`
+        )
       } else {
         await api(`/api/members/${member.userId}`, { method: 'PUT', body: JSON.stringify(form) })
         toast.success(`Updated profile for ${form.firstName} ${form.lastName}`)
@@ -990,7 +1057,13 @@ function MemberFormModal({ open, member, onClose, onSaved }) {
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-xl bg-card border-input">
         <DialogHeader>
-          <DialogTitle>{isNew ? 'Register New Member' : `Edit Profile - ${member?.fullName}`}</DialogTitle>
+          <DialogTitle>
+            {isUpgrade
+              ? 'Upgrade Walk-In to Monthly Member'
+              : isNew
+                ? 'Register New Member'
+                : `Edit Profile - ${member?.fullName}`}
+          </DialogTitle>
           <DialogDescription>
             {isNew ? 'Issues an active 1-month membership starting today.' : 'Update member profile details.'}
           </DialogDescription>

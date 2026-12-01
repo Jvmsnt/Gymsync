@@ -17,6 +17,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 
 -- Drop existing tables in reverse dependency order for clean re-initialization
 DROP VIEW IF EXISTS vw_member_status;
+DROP TABLE IF EXISTS WalkInVisit;
 DROP TABLE IF EXISTS WorkoutPlanExercise;
 DROP TABLE IF EXISTS WorkoutPlan;
 DROP TABLE IF EXISTS Membership;
@@ -106,12 +107,32 @@ CREATE TABLE WorkoutPlanExercise (
         ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 1.6 WalkInVisit Entity
+-- Tracks non-monthly walk-in day passes (no User account required), with optional upgrade link.
+CREATE TABLE WalkInVisit (
+    walkin_id        INT           AUTO_INCREMENT PRIMARY KEY,
+    full_name        VARCHAR(120)  NOT NULL,
+    contact_no       VARCHAR(25)   NULL,
+    fee_paid         DECIMAL(10,2) NOT NULL DEFAULT 80.00,
+    visit_date       DATE          NOT NULL DEFAULT (CURRENT_DATE),
+    time_in          VARCHAR(20)   NOT NULL,
+    time_out         VARCHAR(20)   NULL,
+    notes            VARCHAR(255)  NULL,
+    upgraded_user_id INT           NULL,
+    CONSTRAINT fk_walkin_upgraded_user
+        FOREIGN KEY (upgraded_user_id) REFERENCES User(user_id)
+        ON DELETE SET NULL,
+    CONSTRAINT chk_walkin_fee
+        CHECK (fee_paid >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Indexes for fast (<5 second) Front Desk lookups and reporting
 CREATE INDEX idx_user_role_name ON User(role, last_name, first_name);
 CREATE INDEX idx_membership_user_end ON Membership(user_id, end_date);
 CREATE INDEX idx_exercise_filter ON Exercise(difficulty, equipment, muscle_group);
 CREATE INDEX idx_workoutplan_user ON WorkoutPlan(user_id, date_created);
 CREATE INDEX idx_wpe_plan_day ON WorkoutPlanExercise(workout_plan_id, day_of_week);
+CREATE INDEX idx_walkin_date ON WalkInVisit(visit_date, walkin_id);
 
 -- ============================================================================
 -- 2. DYNAMIC STATUS VIEW (vw_member_status)
@@ -285,7 +306,17 @@ INSERT INTO WorkoutPlanExercise (workout_plan_id, exercise_id, day_of_week, sets
 (3, 14, 'Friday',    3, '12-15'); -- Cable Lateral Raise
 
 -- ============================================================================
--- 7. STANDARD REPORT QUERIES (Proposal Section 4 & Section 6)
+-- 7. SEED DATA: WALK-IN GUEST VISITS
+-- ============================================================================
+
+INSERT INTO WalkInVisit (walkin_id, full_name, contact_no, fee_paid, visit_date, time_in, time_out, notes, upgraded_user_id) VALUES
+(1, 'Rafael Santos',   '0917-821-4401', 80.00,  CURDATE(),                    '08:15 AM', NULL,       'Upper body & treadmill day pass', NULL),
+(2, 'Bea Navarro',     '0927-412-9088', 80.00,  CURDATE(),                    '07:05 AM', '08:40 AM', 'First-time guest trial', NULL),
+(3, 'Jericho Bautista','0995-330-1182', 100.00, DATE_SUB(CURDATE(), INTERVAL 1 DAY), '05:30 PM', '07:10 PM', 'Drop-in visitor (day pass)', NULL),
+(4, 'Camille Aquino',  '0915-774-2055', 80.00,  DATE_SUB(CURDATE(), INTERVAL 2 DAY), '06:20 PM', '07:55 PM', 'Day pass guest', NULL);
+
+-- ============================================================================
+-- 8. STANDARD REPORT QUERIES (Proposal Section 4 & Section 6)
 -- ============================================================================
 
 -- REPORT A: Active vs. Expired Members Summary
@@ -302,3 +333,9 @@ INSERT INTO WorkoutPlanExercise (workout_plan_id, exercise_id, day_of_week, sets
 -- FROM Membership
 -- GROUP BY DATE_FORMAT(start_date, '%Y-%m')
 -- ORDER BY renewal_month DESC;
+
+-- REPORT D: Daily Walk-In Count & Fee Revenue
+-- SELECT visit_date, COUNT(*) AS walkin_count, SUM(fee_paid) AS total_walkin_fees
+-- FROM WalkInVisit
+-- GROUP BY visit_date
+-- ORDER BY visit_date DESC;

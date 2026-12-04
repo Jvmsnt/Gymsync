@@ -17,6 +17,8 @@ SET FOREIGN_KEY_CHECKS = 0;
 
 -- Drop existing tables in reverse dependency order for clean re-initialization
 DROP VIEW IF EXISTS vw_member_status;
+DROP TABLE IF EXISTS StationReservation;
+DROP TABLE IF EXISTS MemberCheckIn;
 DROP TABLE IF EXISTS WalkInVisit;
 DROP TABLE IF EXISTS WorkoutPlanExercise;
 DROP TABLE IF EXISTS WorkoutPlan;
@@ -48,6 +50,9 @@ CREATE TABLE User (
     emergency_contact_name VARCHAR(100) NULL,
     emergency_contact_no   VARCHAR(25)  NULL,
     fitness_level          VARCHAR(20)  NULL CHECK (fitness_level IN ('Beginner', 'Intermediate', 'Advanced') OR fitness_level IS NULL),
+    discount_type          VARCHAR(20)  NOT NULL DEFAULT 'Regular' CHECK (discount_type IN ('Regular', 'Student', 'Senior', 'PWD')),
+    discount_id_no         VARCHAR(60)  NULL,
+    fitness_goal           VARCHAR(30)  NULL DEFAULT 'Bulk',
     date_registered        DATE         NOT NULL DEFAULT (CURRENT_DATE)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -55,10 +60,13 @@ CREATE TABLE User (
 -- Tracks month-to-month membership periods for each Member.
 -- Active/Expired status is dynamically computed from the latest end_date.
 CREATE TABLE Membership (
-    membership_id          INT     AUTO_INCREMENT PRIMARY KEY,
-    user_id                INT     NOT NULL,
-    start_date             DATE    NOT NULL,
-    end_date               DATE    NOT NULL,
+    membership_id          INT           AUTO_INCREMENT PRIMARY KEY,
+    user_id                INT           NOT NULL,
+    discount_type          VARCHAR(20)   NOT NULL DEFAULT 'Regular' CHECK (discount_type IN ('Regular', 'Student', 'Senior', 'PWD')),
+    discount_id_no         VARCHAR(60)   NULL,
+    fee_paid               DECIMAL(10,2) NOT NULL DEFAULT 1000.00,
+    start_date             DATE          NOT NULL,
+    end_date               DATE          NOT NULL,
     CONSTRAINT fk_membership_user
         FOREIGN KEY (user_id) REFERENCES User(user_id)
         ON DELETE CASCADE,
@@ -108,12 +116,14 @@ CREATE TABLE WorkoutPlanExercise (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 1.6 WalkInVisit Entity
--- Tracks non-monthly walk-in day passes (no User account required), with optional upgrade link.
+-- Tracks non-monthly walk-in day passes (no User account required), with rate discount & upgrade link.
 CREATE TABLE WalkInVisit (
     walkin_id        INT           AUTO_INCREMENT PRIMARY KEY,
     full_name        VARCHAR(120)  NOT NULL,
     contact_no       VARCHAR(25)   NULL,
-    fee_paid         DECIMAL(10,2) NOT NULL DEFAULT 80.00,
+    discount_type    VARCHAR(20)   NOT NULL DEFAULT 'Regular' CHECK (discount_type IN ('Regular', 'Student', 'Senior', 'PWD')),
+    discount_id_no   VARCHAR(60)   NULL,
+    fee_paid         DECIMAL(10,2) NOT NULL DEFAULT 100.00,
     visit_date       DATE          NOT NULL DEFAULT (CURRENT_DATE),
     time_in          VARCHAR(20)   NOT NULL,
     time_out         VARCHAR(20)   NULL,
@@ -126,6 +136,44 @@ CREATE TABLE WalkInVisit (
         CHECK (fee_paid >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 1.7 MemberCheckIn Entity
+-- Logs front-desk member arrivals, today's split assignment, and departure time.
+CREATE TABLE MemberCheckIn (
+    checkin_id       INT          AUTO_INCREMENT PRIMARY KEY,
+    user_id          INT          NOT NULL,
+    visit_date       DATE         NOT NULL DEFAULT (CURRENT_DATE),
+    time_in          VARCHAR(20)  NOT NULL,
+    time_out         VARCHAR(20)  NULL,
+    workout_plan_id  INT          NULL,
+    plan_goal        VARCHAR(120) NULL,
+    split_day_label  VARCHAR(20)  NOT NULL,
+    CONSTRAINT fk_checkin_user
+        FOREIGN KEY (user_id) REFERENCES User(user_id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 1.8 StationReservation Entity
+-- Reserves conflict-free exercise station time slots so checked-in members transition continuously.
+CREATE TABLE StationReservation (
+    reservation_id   INT          AUTO_INCREMENT PRIMARY KEY,
+    checkin_id       INT          NOT NULL,
+    user_id          INT          NOT NULL,
+    exercise_id      INT          NOT NULL,
+    station_name     VARCHAR(100) NOT NULL,
+    sets             INT          NOT NULL,
+    reps             VARCHAR(25)  NOT NULL,
+    visit_date       DATE         NOT NULL DEFAULT (CURRENT_DATE),
+    start_minute     INT          NOT NULL,
+    end_minute       INT          NOT NULL,
+    slot_order       INT          NOT NULL,
+    CONSTRAINT fk_res_checkin
+        FOREIGN KEY (checkin_id) REFERENCES MemberCheckIn(checkin_id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_res_user
+        FOREIGN KEY (user_id) REFERENCES User(user_id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Indexes for fast (<5 second) Front Desk lookups and reporting
 CREATE INDEX idx_user_role_name ON User(role, last_name, first_name);
 CREATE INDEX idx_membership_user_end ON Membership(user_id, end_date);
@@ -133,6 +181,8 @@ CREATE INDEX idx_exercise_filter ON Exercise(difficulty, equipment, muscle_group
 CREATE INDEX idx_workoutplan_user ON WorkoutPlan(user_id, date_created);
 CREATE INDEX idx_wpe_plan_day ON WorkoutPlanExercise(workout_plan_id, day_of_week);
 CREATE INDEX idx_walkin_date ON WalkInVisit(visit_date, walkin_id);
+CREATE INDEX idx_checkin_user_date ON MemberCheckIn(user_id, visit_date);
+CREATE INDEX idx_res_date_time ON StationReservation(visit_date, start_minute, end_minute);
 
 -- ============================================================================
 -- 2. DYNAMIC STATUS VIEW (vw_member_status)
@@ -184,24 +234,24 @@ WHERE u.role = 'Member';
 INSERT INTO User (
     user_id, username, password_hash, role, first_name, last_name, contact_no,
     birthdate, gender, address, emergency_contact_name, emergency_contact_no,
-    fitness_level, date_registered
+    fitness_level, discount_type, discount_id_no, fitness_goal, date_registered
 ) VALUES
 (1, 'admin', '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9', 'Admin', 'Jhan Vince', 'Musnit', '0917-555-0101',
- '2001-04-12', 'Male', 'Imus, Cavite', 'Elena Musnit', '0917-555-0199', NULL, '2026-01-10'),
+ '2001-04-12', 'Male', 'Imus, Cavite', 'Elena Musnit', '0917-555-0199', NULL, 'Regular', NULL, 'Bulk', '2026-01-10'),
 (2, 'staff', '10176e7b7b24d317acfcf8d2064cfd2f24e154f7b5a96603077d5ef813d6a6b6', 'Staff', 'Christian', 'Teston', '0918-555-0102',
- '2002-08-23', 'Male', 'Bacoor, Cavite', 'Roberto Teston', '0918-555-0198', NULL, '2026-01-15'),
+ '2002-08-23', 'Male', 'Bacoor, Cavite', 'Roberto Teston', '0918-555-0198', NULL, 'Regular', NULL, 'Bulk', '2026-01-15'),
 (3, 'carlos_m', '5600376e863d2f57a053518f324ad3840b0bc2348b573af281a7b7cbe7a228c6', 'Member', 'Carlos', 'Mendoza', '0919-555-0201',
- '1999-05-14', 'Male', 'Bayan Luma, Imus, Cavite', 'Maria Mendoza', '0919-555-0299', 'Beginner', '2026-08-10'),
+ '1999-05-14', 'Male', 'Bayan Luma, Imus, Cavite', 'Maria Mendoza', '0919-555-0299', 'Beginner', 'Regular', NULL, 'Cutting', '2026-08-10'),
 (4, 'angela_r', '5600376e863d2f57a053518f324ad3840b0bc2348b573af281a7b7cbe7a228c6', 'Member', 'Angela', 'Reyes', '0920-555-0202',
- '2003-11-02', 'Female', 'Tanzang Luma, Imus, Cavite', 'Liza Reyes', '0920-555-0298', 'Intermediate', '2026-09-01'),
+ '2003-11-02', 'Female', 'Tanzang Luma, Imus, Cavite', 'Liza Reyes', '0920-555-0298', 'Intermediate', 'Regular', NULL, 'Bulk', '2026-09-01'),
 (5, 'mark_d', '5600376e863d2f57a053518f324ad3840b0bc2348b573af281a7b7cbe7a228c6', 'Member', 'Mark', 'Dela Cruz', '0921-555-0203',
- '1997-02-19', 'Male', 'Anabu I-C, Imus, Cavite', 'Ramon Dela Cruz', '0921-555-0297', 'Beginner', '2026-07-15'),
+ '1997-02-19', 'Male', 'Anabu I-C, Imus, Cavite', 'Ramon Dela Cruz', '0921-555-0297', 'Beginner', 'Regular', NULL, 'Bulk', '2026-07-15'),
 (6, 'sofia_l', '5600376e863d2f57a053518f324ad3840b0bc2348b573af281a7b7cbe7a228c6', 'Member', 'Sofia', 'Lim', '0922-555-0204',
- '2004-07-30', 'Female', 'Bucandala, Imus, Cavite', 'Grace Lim', '0922-555-0296', 'Beginner', '2026-10-12'),
+ '2004-07-30', 'Female', 'Bucandala, Imus, Cavite', 'Grace Lim', '0922-555-0296', 'Beginner', 'Student', '2024-00418-IC-0', 'Cutting', '2026-10-12'),
 (7, 'kevin_t', '5600376e863d2f57a053518f324ad3840b0bc2348b573af281a7b7cbe7a228c6', 'Member', 'Kevin', 'Torres', '0923-555-0205',
- '1995-12-08', 'Male', 'Palico IV, Imus, Cavite', 'Diana Torres', '0923-555-0295', 'Advanced', '2026-06-20'),
+ '1995-12-08', 'Male', 'Palico IV, Imus, Cavite', 'Diana Torres', '0923-555-0295', 'Advanced', 'PWD', 'PWD-0421-311', 'Bulk', '2026-06-20'),
 (8, 'hannah_g', '5600376e863d2f57a053518f324ad3840b0bc2348b573af281a7b7cbe7a228c6', 'Member', 'Hannah', 'Garcia', '0924-555-0206',
- '2001-09-25', 'Female', 'Medicion I-A, Imus, Cavite', 'Noel Garcia', '0924-555-0294', 'Beginner', '2026-09-28');
+ '1963-09-25', 'Female', 'Medicion I-A, Imus, Cavite', 'Noel Garcia', '0924-555-0294', 'Beginner', 'Senior', 'OSCA-11809', 'General Fitness', '2026-09-28');
 
 -- ============================================================================
 -- 4. SEED DATA: MEMBERSHIPS (Historical + Current/Expiring/Expired Records)
@@ -209,23 +259,23 @@ INSERT INTO User (
 -- statuses are always demonstrable during QA testing.
 -- ============================================================================
 
-INSERT INTO Membership (membership_id, user_id, start_date, end_date) VALUES
+INSERT INTO Membership (membership_id, user_id, discount_type, discount_id_no, fee_paid, start_date, end_date) VALUES
 -- Carlos Mendoza: renewed twice, currently ACTIVE (expires in 18 days)
-(1,  3, DATE_SUB(CURDATE(), INTERVAL 72 DAY), DATE_SUB(CURDATE(), INTERVAL 42 DAY)),
-(2,  3, DATE_SUB(CURDATE(), INTERVAL 42 DAY), DATE_SUB(CURDATE(), INTERVAL 12 DAY)),
-(3,  3, DATE_SUB(CURDATE(), INTERVAL 12 DAY), DATE_ADD(CURDATE(), INTERVAL 18 DAY)),
+(1,  3, 'Regular', NULL,             1000.00, DATE_SUB(CURDATE(), INTERVAL 72 DAY), DATE_SUB(CURDATE(), INTERVAL 42 DAY)),
+(2,  3, 'Regular', NULL,             1000.00, DATE_SUB(CURDATE(), INTERVAL 42 DAY), DATE_SUB(CURDATE(), INTERVAL 12 DAY)),
+(3,  3, 'Regular', NULL,             1000.00, DATE_SUB(CURDATE(), INTERVAL 12 DAY), DATE_ADD(CURDATE(), INTERVAL 18 DAY)),
 -- Angela Reyes: renewed once, EXPIRING SOON (expires in 4 days)
-(4,  4, DATE_SUB(CURDATE(), INTERVAL 56 DAY), DATE_SUB(CURDATE(), INTERVAL 26 DAY)),
-(5,  4, DATE_SUB(CURDATE(), INTERVAL 26 DAY), DATE_ADD(CURDATE(), INTERVAL 4 DAY)),
+(4,  4, 'Regular', NULL,             1000.00, DATE_SUB(CURDATE(), INTERVAL 56 DAY), DATE_SUB(CURDATE(), INTERVAL 26 DAY)),
+(5,  4, 'Regular', NULL,             1000.00, DATE_SUB(CURDATE(), INTERVAL 26 DAY), DATE_ADD(CURDATE(), INTERVAL 4 DAY)),
 -- Mark Dela Cruz: EXPIRED 9 days ago (appears in Front Desk Expired Alert List)
-(6,  5, DATE_SUB(CURDATE(), INTERVAL 69 DAY), DATE_SUB(CURDATE(), INTERVAL 39 DAY)),
-(7,  5, DATE_SUB(CURDATE(), INTERVAL 39 DAY), DATE_SUB(CURDATE(), INTERVAL 9 DAY)),
--- Sofia Lim: New beginner member, ACTIVE (expires in 22 days)
-(8,  6, DATE_SUB(CURDATE(), INTERVAL 8 DAY),  DATE_ADD(CURDATE(), INTERVAL 22 DAY)),
--- Kevin Torres: EXPIRED 15 days ago (appears in Front Desk Expired Alert List)
-(9,  7, DATE_SUB(CURDATE(), INTERVAL 45 DAY), DATE_SUB(CURDATE(), INTERVAL 15 DAY)),
--- Hannah Garcia: EXPIRING SOON (expires in 2 days)
-(10, 8, DATE_SUB(CURDATE(), INTERVAL 28 DAY), DATE_ADD(CURDATE(), INTERVAL 2 DAY));
+(6,  5, 'Regular', NULL,             1000.00, DATE_SUB(CURDATE(), INTERVAL 69 DAY), DATE_SUB(CURDATE(), INTERVAL 39 DAY)),
+(7,  5, 'Regular', NULL,             1000.00, DATE_SUB(CURDATE(), INTERVAL 39 DAY), DATE_SUB(CURDATE(), INTERVAL 9 DAY)),
+-- Sofia Lim: Student rate (15% off = P850), ACTIVE (expires in 22 days)
+(8,  6, 'Student', '2024-00418-IC-0', 850.00,  DATE_SUB(CURDATE(), INTERVAL 8 DAY),  DATE_ADD(CURDATE(), INTERVAL 22 DAY)),
+-- Kevin Torres: PWD rate (20% off = P800), EXPIRED 15 days ago
+(9,  7, 'PWD',     'PWD-0421-311',   800.00,  DATE_SUB(CURDATE(), INTERVAL 45 DAY), DATE_SUB(CURDATE(), INTERVAL 15 DAY)),
+-- Hannah Garcia: Senior rate (20% off = P800), EXPIRING SOON (expires in 2 days)
+(10, 8, 'Senior',  'OSCA-11809',     800.00,  DATE_SUB(CURDATE(), INTERVAL 28 DAY), DATE_ADD(CURDATE(), INTERVAL 2 DAY));
 
 -- ============================================================================
 -- 5. SEED DATA: EXERCISE LIBRARY (32 Exercises Including 21 Gym Machines)
@@ -270,9 +320,9 @@ INSERT INTO Exercise (exercise_id, name, muscle_group, difficulty, equipment, de
 -- ============================================================================
 
 INSERT INTO WorkoutPlan (workout_plan_id, user_id, plan_type, goal, date_created) VALUES
-(1, 3, 'suggested', 'Weight Loss (Beginner - 3 Days - Dumbbells)', DATE_SUB(CURDATE(), INTERVAL 10 DAY)),
-(2, 6, 'suggested', 'General Fitness (Beginner - 3 Days - Full Gym)', DATE_SUB(CURDATE(), INTERVAL 7 DAY)),
-(3, 4, 'custom',    'Muscle Gain & Lower Body Focus', DATE_SUB(CURDATE(), INTERVAL 14 DAY));
+(1, 3, 'suggested', 'Cutting (Beginner - 3 Days - Full Gym)', DATE_SUB(CURDATE(), INTERVAL 10 DAY)),
+(2, 6, 'suggested', 'Cutting (Beginner - 3 Days - Full Gym)', DATE_SUB(CURDATE(), INTERVAL 7 DAY)),
+(3, 4, 'custom',    'Bulk (Intermediate - 3 Days - Full Gym)', DATE_SUB(CURDATE(), INTERVAL 14 DAY));
 
 INSERT INTO WorkoutPlanExercise (workout_plan_id, exercise_id, day_of_week, sets, reps) VALUES
 -- Plan 1: Carlos Mendoza (Beginner Suggested Plan - 3 Days - Dumbbells/Bodyweight)
@@ -309,11 +359,11 @@ INSERT INTO WorkoutPlanExercise (workout_plan_id, exercise_id, day_of_week, sets
 -- 7. SEED DATA: WALK-IN GUEST VISITS
 -- ============================================================================
 
-INSERT INTO WalkInVisit (walkin_id, full_name, contact_no, fee_paid, visit_date, time_in, time_out, notes, upgraded_user_id) VALUES
-(1, 'Rafael Santos',   '0917-821-4401', 80.00,  CURDATE(),                    '08:15 AM', NULL,       'Upper body & treadmill day pass', NULL),
-(2, 'Bea Navarro',     '0927-412-9088', 80.00,  CURDATE(),                    '07:05 AM', '08:40 AM', 'First-time guest trial', NULL),
-(3, 'Jericho Bautista','0995-330-1182', 100.00, DATE_SUB(CURDATE(), INTERVAL 1 DAY), '05:30 PM', '07:10 PM', 'Drop-in visitor (day pass)', NULL),
-(4, 'Camille Aquino',  '0915-774-2055', 80.00,  DATE_SUB(CURDATE(), INTERVAL 2 DAY), '06:20 PM', '07:55 PM', 'Day pass guest', NULL);
+INSERT INTO WalkInVisit (walkin_id, full_name, contact_no, discount_type, discount_id_no, fee_paid, visit_date, time_in, time_out, notes, upgraded_user_id) VALUES
+(1, 'Rafael Santos',    NULL, 'Regular', NULL,             100.00, CURDATE(),                    '08:15 AM', NULL,       NULL, NULL),
+(2, 'Bea Navarro',      NULL, 'Student', 'STU-2026-119',   85.00,  CURDATE(),                    '07:05 AM', '08:40 AM', NULL, NULL),
+(3, 'Jericho Bautista', NULL, 'Senior',  'OSCA-44102',     80.00,  DATE_SUB(CURDATE(), INTERVAL 1 DAY), '05:30 PM', '07:10 PM', NULL, NULL),
+(4, 'Camille Aquino',   NULL, 'PWD',     'PWD-0421-883',   80.00,  DATE_SUB(CURDATE(), INTERVAL 2 DAY), '06:20 PM', '07:55 PM', NULL, NULL);
 
 -- ============================================================================
 -- 8. STANDARD REPORT QUERIES (Proposal Section 4 & Section 6)

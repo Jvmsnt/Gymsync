@@ -103,6 +103,10 @@
 }
 
 @layer base {
+  html {
+    font-size: 17px;
+  }
+
   * {
     @apply border-border;
   }
@@ -152,4 +156,25 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(212, 255, 63, 0.35);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body,
+  html {
+    background: #ffffff !important;
+    color: #09090b !important;
+    font-size: 13px !important;
+  }
+  #printable-workout-slip {
+    border: 1px solid #d4d4d8 !important;
+    background: #ffffff !important;
+    color: #09090b !important;
+    box-shadow: none !important;
+  }
+  #printable-workout-slip * {
+    color: #09090b !important;
+  }
 }

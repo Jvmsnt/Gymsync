@@ -3,7 +3,9 @@ import { Drawer } from 'vaul'
 import NumberFlow from '@number-flow/react'
 import {
   Calendar,
+  Dumbbell,
   History,
+  IdCard,
   MapPin,
   Pencil,
   Phone,
@@ -23,7 +25,7 @@ import { BorderBeam } from '@/components/ui/border-beam'
 import { MagicCard } from '@/components/ui/magic-card'
 import { cn } from '@/lib/utils'
 
-export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onEdit, onDelete }) {
+export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onEdit, onDelete, onCheckInProgram }) {
   const [history, setHistory] = useState([])
   const [historyLoading, setHistoryLoading] = useState(false)
 
@@ -101,28 +103,28 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
                   <div className="relative space-y-1.5">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#D4FF3F]">
-                          GymSync Member Pass · 1-Mo
+                        <span className="text-xs font-mono uppercase tracking-[0.12em] text-[#D4FF3F]">
+                          {member.discountType || 'Regular'} Pass · ₱{Number(member.monthlyFee || 1000).toFixed(0)}/mo
                         </span>
-                        <p className="font-display mt-1 text-xl font-bold tracking-tight text-[#F4F4F1]">
+                        <p className="font-display mt-1 text-2xl font-bold tracking-tight text-[#F4F4F1]">
                           {member.fullName}
                         </p>
                       </div>
                       <span
                         className={cn(
-                          'shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-medium',
-                          isActive && !isExpiring && 'bg-[#3DDC97]/15 text-[#3DDC97]',
-                          isExpiring && 'bg-[#FFB547]/15 text-[#FFB547]',
-                          !isActive && 'bg-[#FF5C7A]/15 text-[#FF5C7A]'
+                          'shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-semibold',
+                          isActive && !isExpiring && 'bg-[#22C55E]/15 text-[#22C55E]',
+                          isExpiring && 'bg-[#F59E0B]/15 text-[#F59E0B]',
+                          !isActive && 'bg-[#F43F5E]/15 text-[#F43F5E]'
                         )}
                       >
-                        {isActive ? <ShieldCheck className="h-3 w-3" /> : <ShieldAlert className="h-3 w-3" />}
+                        {isActive ? <ShieldCheck className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
                         {isActive ? (isExpiring ? 'Expiring' : 'Entry Cleared') : 'Expired'}
                       </span>
                     </div>
-                    <p className="font-mono text-[11px] text-[#A0A2AA]">
+                    <p className="font-mono text-xs text-[#A0A2AA]">
                       PASS #{String(member.userId).padStart(4, '0')} · @{member.username} ·{' '}
-                      {(member.fitnessLevel || 'Member').toUpperCase()}
+                      {(member.fitnessGoal || 'Bulk').toUpperCase()}
                     </p>
                   </div>
 
@@ -200,14 +202,28 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
               </div>
               <div className="divide-y divide-border text-sm">
                 <div className="px-4 py-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                    Fitness Tier &amp; Profile
+                  <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                    Goal, Tier &amp; Rate
                   </p>
-                  <p className="mt-1 text-xs font-medium text-foreground">
-                    {member.fitnessLevel} · {member.gender || 'Unspecified'}
+                  <p className="mt-1 text-sm font-medium text-foreground">
+                    {member.fitnessGoal || 'Bulk'} · {member.fitnessLevel} · {member.gender || 'Unspecified'}
                     {member.birthdate ? ` · Born ${member.birthdate}` : ''}
                   </p>
                 </div>
+
+                {member.discountIdNo && (
+                  <div className="px-4 py-3 flex items-start gap-2.5">
+                    <IdCard className="h-4 w-4 text-[#38BDF8] mt-0.5 shrink-0" />
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                        {member.discountType} ID Information
+                      </p>
+                      <p className="mt-0.5 text-sm font-mono font-semibold text-[#38BDF8]">
+                        {member.discountIdNo}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 <div className="px-4 py-3 flex items-start gap-2.5">
                   <Phone className="h-3.5 w-3.5 text-muted-foreground mt-0.5 shrink-0" />
@@ -304,6 +320,16 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
 
           <Separator />
           <div className="px-6 py-4 bg-surface-2 space-y-2.5">
+            {isActive && onCheckInProgram && (
+              <Button
+                variant="outline"
+                onClick={() => onCheckInProgram(member)}
+                className="w-full border-[#22C55E]/40 bg-[#22C55E]/15 text-[#22C55E] hover:bg-[#22C55E]/25 cursor-pointer active:scale-[0.97]"
+              >
+                <Dumbbell className="h-4 w-4" />
+                Check In &amp; Open Workout Stations
+              </Button>
+            )}
             <div className="grid grid-cols-2 gap-2.5">
               <Button onClick={() => onRenew(member)} className="w-full cursor-pointer active:scale-[0.97]">
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -318,7 +344,7 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
               <Button
                 variant="ghost"
                 size="sm"
-                className="w-full bg-[#FF5C7A]/10 text-[#FF5C7A] hover:bg-[#FF5C7A]/20 hover:text-[#FF5C7A] cursor-pointer active:scale-[0.97]"
+                className="w-full bg-[#F43F5E]/10 text-[#F43F5E] hover:bg-[#F43F5E]/20 hover:text-[#F43F5E] cursor-pointer active:scale-[0.97]"
                 onClick={() => onDelete(member)}
               >
                 <Trash2 className="h-3.5 w-3.5" />

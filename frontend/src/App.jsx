@@ -16,6 +16,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  ScanLine,
   Search,
   Shield,
   ShieldCheck,
@@ -69,6 +70,7 @@ import { CommandMenu } from '@/components/CommandMenu'
 import { OverviewBento } from '@/components/OverviewBento'
 import { MusclePreviewCard } from '@/components/MuscleMap'
 import { WalkInsView } from '@/components/WalkInsView'
+import { MemberCheckInView } from '@/components/MemberCheckInView'
 import { cn } from '@/lib/utils'
 
 async function api(path, options = {}) {
@@ -100,6 +102,10 @@ export default function App() {
   const [members, setMembers] = useState([])
   const [walkIns, setWalkIns] = useState([])
   const [walkInStats, setWalkInStats] = useState({ todayCount: 0, insideCount: 0, todayRevenue: 0, totalRevenue: 0 })
+  const [checkIns, setCheckIns] = useState([])
+  const [checkInStats, setCheckInStats] = useState({ activeFloorCount: 0, todayMemberCheckIns: 0 })
+  const [activeReservations, setActiveReservations] = useState([])
+  const [selectedCheckInId, setSelectedCheckInId] = useState(null)
   const [report, setReport] = useState(null)
   const [drawerMember, setDrawerMember] = useState(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -119,7 +125,12 @@ export default function App() {
 
   const loadWorkspaceData = async () => {
     try {
-      const [mRes, wRes, rRes] = await Promise.all([api('/api/members'), api('/api/walkins'), api('/api/reports')])
+      const [mRes, wRes, cRes, rRes] = await Promise.all([
+        api('/api/members'),
+        api('/api/walkins'),
+        api('/api/checkins'),
+        api('/api/reports'),
+      ])
       const list = mRes.members || []
       setMembers(list)
       setWalkIns(wRes.walkIns || [])
@@ -129,6 +140,12 @@ export default function App() {
         todayRevenue: wRes.todayRevenue ?? 0,
         totalRevenue: wRes.totalRevenue ?? 0,
       })
+      setCheckIns(cRes.checkIns || [])
+      setCheckInStats({
+        activeFloorCount: cRes.activeFloorCount ?? 0,
+        todayMemberCheckIns: cRes.todayMemberCheckIns ?? 0,
+      })
+      setActiveReservations(cRes.activeReservations || [])
       setReport(rRes)
       setDrawerMember((prev) => (prev ? list.find((m) => m.userId === prev.userId) || null : null))
     } catch (e) {
@@ -197,7 +214,8 @@ export default function App() {
       label: 'Operations',
       items: [
         { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-        { id: 'directory', label: 'Directory', icon: Users, badge: members.length },
+        { id: 'checkin', label: 'Member Check-In', icon: ScanLine, badge: checkInStats.activeFloorCount || null },
+        { id: 'directory', label: 'Members', icon: Users, badge: members.length },
         { id: 'walkins', label: 'Walk-Ins', icon: UserCheck, badge: walkInStats.insideCount || null },
         { id: 'radar', label: 'Expiring Soon', icon: Bell, badge: alertCount || null, alert: alertCount > 0 },
       ],
@@ -236,18 +254,18 @@ export default function App() {
         <Toaster position="bottom-right" theme={dark ? 'dark' : 'light'} />
 
         {/* Sidebar */}
-        <aside className="w-62 shrink-0 flex flex-col justify-between p-4 select-none border-r border-border bg-sidebar">
+        <aside className="no-print w-64 shrink-0 flex flex-col justify-between p-4 select-none border-r border-border bg-sidebar">
           <div className="space-y-5">
             {/* Brand */}
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-3">
-                <BrandMark className="h-8 w-8" />
+                <BrandMark className="h-9 w-9" />
                 <div>
-                  <p className="font-display text-sm font-bold leading-none tracking-tight">GymSync</p>
-                  <p className="mt-1 font-mono text-[10px] text-muted-foreground">FRONT DESK · V2.0</p>
+                  <p className="font-display text-base font-bold leading-none tracking-tight">GymSync</p>
+                  <p className="mt-1 font-mono text-xs text-muted-foreground">FRONT DESK</p>
                 </div>
               </div>
-              <span className="rounded-md bg-[#D4FF3F]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-volt">
+              <span className="rounded-md bg-[#D4FF3F]/15 px-2 py-0.5 font-mono text-xs font-semibold text-volt">
                 {isAdmin ? 'ADMIN' : 'STAFF'}
               </span>
             </div>
@@ -255,13 +273,13 @@ export default function App() {
             {/* Quick search */}
             <button
               onClick={() => setCmdOpen(true)}
-              className="w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 h-9 text-xs text-muted-foreground hover:border-input hover:text-foreground transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 h-10 text-xs text-muted-foreground hover:border-input hover:text-foreground transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <Search className="h-3.5 w-3.5" />
+                <Search className="h-4 w-4" />
                 <span>Quick lookup...</span>
               </span>
-              <kbd className="rounded border border-input bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+              <kbd className="rounded border border-input bg-surface-3 px-1.5 py-0.5 font-mono text-xs text-foreground">
                 ⌘K
               </kbd>
             </button>
@@ -270,10 +288,10 @@ export default function App() {
             <div className="space-y-4">
               {navGroups.map((group) => (
                 <div key={group.label} className="space-y-1">
-                  <p className="px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/75">
+                  <p className="px-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground/80">
                     {group.label}
                   </p>
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     {group.items.map((item) => {
                       const Icon = item.icon
                       const active = activeTab === item.id
@@ -282,7 +300,7 @@ export default function App() {
                           key={item.id}
                           onClick={() => setActiveTab(item.id)}
                           className={cn(
-                            'relative w-full flex items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition-colors cursor-pointer',
+                            'relative w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer',
                             active
                               ? 'text-foreground'
                               : 'text-muted-foreground hover:text-foreground hover:bg-surface-2/60'
@@ -294,7 +312,7 @@ export default function App() {
                               transition={{ type: 'spring', stiffness: 460, damping: 36 }}
                               className="absolute inset-0 rounded-lg bg-surface-2 border border-input"
                             >
-                              <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r bg-volt" />
+                              <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r bg-volt" />
                             </motion.span>
                           )}
                           <span className="relative z-10 flex items-center gap-2.5">
@@ -304,9 +322,9 @@ export default function App() {
                           {item.badge != null && (
                             <span
                               className={cn(
-                                'relative z-10 rounded-md px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                                'relative z-10 rounded-md px-2 py-0.5 font-mono text-xs tabular-nums',
                                 item.alert
-                                  ? 'bg-[#FF5C7A]/15 text-[#FF5C7A] font-semibold'
+                                  ? 'bg-[#F43F5E]/15 text-[#F43F5E] font-semibold'
                                   : 'bg-surface-3 text-muted-foreground'
                               )}
                             >
@@ -336,12 +354,12 @@ export default function App() {
 
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 font-mono text-[11px] text-muted-foreground cursor-default">
+                <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 font-mono text-xs text-muted-foreground cursor-default">
                   <span className="flex items-center gap-2">
-                    <Activity className="h-3.5 w-3.5 text-[#3DDC97]" />
+                    <Activity className="h-4 w-4 text-[#22C55E]" />
                     <span>{health.dbLabel}</span>
                   </span>
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#3DDC97]" />
+                  <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
                 </div>
               </TooltipTrigger>
               <TooltipContent side="right">
@@ -405,22 +423,22 @@ export default function App() {
         <div className="flex-1 p-2.5 pl-2 flex flex-col overflow-hidden">
           <section className="flex-1 rounded-xl border border-border bg-background flex flex-col overflow-hidden">
             {/* Top bar */}
-            <header className="h-14 shrink-0 border-b border-border bg-card px-6 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <header className="no-print h-15 shrink-0 border-b border-border bg-card px-6 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <span>GymSync</span>
                 <span className="font-mono">/</span>
-                <span className="font-medium text-foreground">{currentNav?.label}</span>
+                <span className="font-semibold text-foreground">{currentNav?.label}</span>
               </div>
 
               <div className="flex items-center gap-2.5">
-                <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-[#D4FF3F]/15 px-2.5 py-1 font-mono text-[11px] font-medium text-volt">
-                  <span className="h-1.5 w-1.5 rounded-full bg-volt" />
+                <span className="hidden lg:inline-flex items-center gap-2 rounded-full bg-[#D4FF3F]/15 px-3 py-1 font-mono text-xs font-semibold text-volt">
+                  <span className="h-2 w-2 rounded-full bg-volt" />
                   SHIFT LIVE · {shiftLabel}
                 </span>
 
                 {isAdmin && (
                   <a href="/api/reports/csv" download>
-                    <Button variant="outline" size="sm" className="border-input bg-surface-2 hover:bg-surface-3 cursor-pointer">
+                    <Button variant="outline" size="sm" className="border-input bg-surface-2 hover:bg-surface-3 cursor-pointer text-xs">
                       <Download className="h-3.5 w-3.5" />
                       Export CSV
                     </Button>
@@ -430,11 +448,21 @@ export default function App() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setActiveTab('walkins')}
-                  className="border-input bg-surface-2 hover:bg-surface-3 cursor-pointer"
+                  onClick={() => setActiveTab('checkin')}
+                  className="border-[#22C55E]/40 bg-[#22C55E]/12 text-[#22C55E] hover:bg-[#22C55E]/20 cursor-pointer text-xs"
                 >
-                  <UserCheck className="h-3.5 w-3.5 text-volt" />
-                  Log walk-in
+                  <ScanLine className="h-3.5 w-3.5" />
+                  Member Check-In
+                </Button>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setActiveTab('walkins')}
+                  className="border-[#38BDF8]/40 bg-[#38BDF8]/12 text-[#38BDF8] hover:bg-[#38BDF8]/20 cursor-pointer text-xs"
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  Walk-In
                 </Button>
 
                 <Button
@@ -444,7 +472,7 @@ export default function App() {
                     setPrefillMember(null)
                     setMemberModalOpen(true)
                   }}
-                  className="cursor-pointer active:scale-[0.97]"
+                  className="cursor-pointer active:scale-[0.97] text-xs"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Register member
@@ -472,12 +500,24 @@ export default function App() {
                         members={members}
                         report={report}
                         walkInStats={walkInStats}
+                        checkInStats={checkInStats}
+                        activeReservations={activeReservations}
                         onSelectMember={(m) => {
                           setDrawerMember(m)
                           setDrawerOpen(true)
                         }}
                         onRenewMember={renewMember}
                         onNavigate={setActiveTab}
+                      />
+                    )}
+
+                    {activeTab === 'checkin' && (
+                      <MemberCheckInView
+                        members={members}
+                        checkIns={checkIns}
+                        selectedCheckInId={selectedCheckInId}
+                        onSelectCheckInId={setSelectedCheckInId}
+                        onRefresh={loadWorkspaceData}
                       />
                     )}
 
@@ -515,6 +555,8 @@ export default function App() {
                             firstName,
                             lastName,
                             contactNo: w.contactNo || '09',
+                            discountType: w.discountType || 'Regular',
+                            discountIdNo: w.discountIdNo || '',
                             fromWalkInId: w.walkinId,
                           })
                           setMemberModalOpen(true)
@@ -544,6 +586,21 @@ export default function App() {
             setMemberModalOpen(true)
           }}
           onDelete={(m) => setMemberToDelete(m)}
+          onCheckInProgram={async (m) => {
+            try {
+              const res = await api('/api/checkins', {
+                method: 'POST',
+                body: JSON.stringify({ userId: String(m.userId) }),
+              })
+              setSelectedCheckInId(res.checkIn.checkinId)
+              await loadWorkspaceData()
+              setDrawerOpen(false)
+              setActiveTab('checkin')
+              toast.success(`Opened today's program for ${m.fullName}`)
+            } catch (err) {
+              toast.error(err.message)
+            }
+          }}
         />
 
         <ConfirmDialog
@@ -929,19 +986,20 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
         <Table>
           <TableHeader>
             <TableRow className="bg-surface-2 hover:bg-surface-2">
-              <TableHead className="w-16 font-mono text-[10px] uppercase tracking-wider">ID</TableHead>
-              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Member</TableHead>
-              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Contact</TableHead>
-              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Tier</TableHead>
-              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Cycle Period</TableHead>
-              <TableHead className="font-mono text-[10px] uppercase tracking-wider">Balance</TableHead>
-              <TableHead className="text-right font-mono text-[10px] uppercase tracking-wider">Status</TableHead>
+              <TableHead className="w-16 font-mono text-xs uppercase tracking-wider">ID</TableHead>
+              <TableHead className="font-mono text-xs uppercase tracking-wider">Member</TableHead>
+              <TableHead className="font-mono text-xs uppercase tracking-wider">Rate &amp; ID</TableHead>
+              <TableHead className="font-mono text-xs uppercase tracking-wider">Goal &amp; Tier</TableHead>
+              <TableHead className="font-mono text-xs uppercase tracking-wider">Cycle Period</TableHead>
+              <TableHead className="font-mono text-xs uppercase tracking-wider">Balance</TableHead>
+              <TableHead className="text-right font-mono text-xs uppercase tracking-wider">Status</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filtered.map((m) => {
               const isAct = m.status === 'Active'
               const isExpSoon = isAct && m.daysRemaining >= 0 && m.daysRemaining <= 7
+              const rateType = m.discountType || 'Regular'
               return (
                 <TableRow
                   key={m.userId}
@@ -954,41 +1012,56 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
                   <TableCell>
                     <div className="flex items-center gap-2.5">
                       <Avatar className="h-8 w-8 border border-input">
-                        <AvatarFallback className="bg-surface-3 font-mono text-[10px] font-semibold">
+                        <AvatarFallback className="bg-surface-3 font-mono text-xs font-semibold">
                           {m.initials}
                         </AvatarFallback>
                       </Avatar>
                       <div>
-                        <p className="font-medium text-sm leading-none">{m.fullName}</p>
-                        <p className="font-mono text-[11px] text-muted-foreground mt-1">@{m.username}</p>
+                        <p className="font-semibold text-sm leading-none">{m.fullName}</p>
+                        <p className="font-mono text-xs text-muted-foreground mt-1">@{m.username}</p>
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
-                    {m.contactNo}
+                  <TableCell>
+                    <div className="flex flex-col gap-0.5">
+                      <span
+                        className={cn(
+                          'inline-flex w-fit rounded-md px-2 py-0.5 font-mono text-xs font-semibold',
+                          rateType === 'Regular' && 'bg-surface-3 text-foreground',
+                          rateType === 'Student' && 'bg-[#38BDF8]/15 text-[#38BDF8]',
+                          rateType === 'Senior' && 'bg-[#F59E0B]/15 text-[#F59E0B]',
+                          rateType === 'PWD' && 'bg-[#A78BFA]/15 text-[#A78BFA]'
+                        )}
+                      >
+                        {rateType} · ₱{Number(m.monthlyFee || 1000).toFixed(0)}
+                      </span>
+                      {m.discountIdNo && (
+                        <span className="font-mono text-[11px] text-muted-foreground">ID: {m.discountIdNo}</span>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>
-                    <span className="rounded-md bg-surface-3 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                      {m.fitnessLevel}
+                    <span className="rounded-md bg-surface-3 px-2.5 py-0.5 font-mono text-xs text-foreground">
+                      {m.fitnessGoal || 'Bulk'} · {m.fitnessLevel}
                     </span>
                   </TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
                     {m.startDate} → {m.endDate}
                   </TableCell>
-                  <TableCell className="font-mono text-xs font-medium tabular-nums">{m.balanceLabel}</TableCell>
+                  <TableCell className="font-mono text-xs font-semibold tabular-nums">{m.balanceLabel}</TableCell>
                   <TableCell className="text-right">
                     <span
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium',
-                        isAct && !isExpSoon && 'bg-[#3DDC97]/15 text-[#3DDC97]',
-                        isExpSoon && 'bg-[#FFB547]/15 text-[#FFB547]',
-                        !isAct && 'bg-[#FF5C7A]/15 text-[#FF5C7A]'
+                        'inline-flex items-center gap-2 rounded-full px-3 py-1 font-mono text-xs font-semibold',
+                        isAct && !isExpSoon && 'bg-[#22C55E]/15 text-[#22C55E]',
+                        isExpSoon && 'bg-[#F59E0B]/15 text-[#F59E0B]',
+                        !isAct && 'bg-[#F43F5E]/15 text-[#F43F5E]'
                       )}
                     >
                       <span
                         className={cn(
-                          'h-1.5 w-1.5 rounded-full',
-                          isAct && !isExpSoon ? 'bg-[#3DDC97]' : isExpSoon ? 'bg-[#FFB547]' : 'bg-[#FF5C7A]'
+                          'h-2 w-2 rounded-full',
+                          isAct && !isExpSoon ? 'bg-[#22C55E]' : isExpSoon ? 'bg-[#F59E0B]' : 'bg-[#F43F5E]'
                         )}
                       />
                       {isAct ? (isExpSoon ? 'Expiring' : 'Active') : 'Expired'}
@@ -1019,7 +1092,13 @@ function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
   useEffect(() => {
     setForm(
       member
-        ? { ...member, password: '' }
+        ? {
+            ...member,
+            discountType: member.discountType || 'Regular',
+            discountIdNo: member.discountIdNo || '',
+            fitnessGoal: member.fitnessGoal || 'Bulk',
+            password: '',
+          }
         : {
             username: prefillMember?.username || '',
             password: '',
@@ -1029,12 +1108,19 @@ function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
             emergencyContactName: '',
             emergencyContactNo: '09',
             fitnessLevel: 'Beginner',
+            fitnessGoal: 'Bulk',
+            discountType: prefillMember?.discountType || 'Regular',
+            discountIdNo: prefillMember?.discountIdNo || '',
             gender: 'Male',
             birthdate: '',
             address: '',
           }
     )
   }, [member, prefillMember, open])
+
+  const rateFeeMap = { Regular: 1000, Student: 850, Senior: 800, PWD: 800 }
+  const currentRate = form.discountType || 'Regular'
+  const needsRateId = currentRate !== 'Regular'
 
   const submit = async (e) => {
     e.preventDefault()
@@ -1109,6 +1195,42 @@ function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
               </Select>
             </div>
             <div className="space-y-1">
+              <Label>Workout Goal (3d/wk Split) *</Label>
+              <Select value={form.fitnessGoal || 'Bulk'} onValueChange={(v) => setForm({ ...form, fitnessGoal: v })}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Bulk">Bulk (4 sets × 6-10)</SelectItem>
+                  <SelectItem value="Cutting">Cutting (3 sets × 12-15 + Cardio)</SelectItem>
+                  <SelectItem value="General Fitness">General Fitness (3 sets × 10-12)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Membership Rate Tier *</Label>
+              <Select
+                value={currentRate}
+                onValueChange={(v) => setForm({ ...form, discountType: v, discountIdNo: v === 'Regular' ? '' : form.discountIdNo })}
+              >
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Regular">Regular · ₱1,000 / mo</SelectItem>
+                  <SelectItem value="Student">Student · ₱850 / mo (15% Off)</SelectItem>
+                  <SelectItem value="Senior">Senior Citizen · ₱800 / mo (20% Off)</SelectItem>
+                  <SelectItem value="PWD">PWD · ₱800 / mo (20% Off)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {needsRateId && (
+              <div className="space-y-1">
+                <Label className="text-[#F59E0B]">{currentRate} ID Number *</Label>
+                <Input
+                  placeholder={currentRate === 'Student' ? 'e.g., 2024-00418-IC-0' : currentRate === 'Senior' ? 'e.g., OSCA-11809' : 'e.g., PWD-0421-311'}
+                  value={form.discountIdNo || ''}
+                  onChange={(e) => setForm({ ...form, discountIdNo: e.target.value })}
+                />
+              </div>
+            )}
+            <div className="space-y-1">
               <Label>Emergency Contact Name *</Label>
               <Input value={form.emergencyContactName || ''} onChange={(e) => setForm({ ...form, emergencyContactName: e.target.value })} />
             </div>
@@ -1141,7 +1263,9 @@ function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit">{isNew ? 'Activate Member Pass' : 'Save Changes'}</Button>
+            <Button type="submit">
+              {isNew ? `Activate Pass · ₱${rateFeeMap[currentRate] || 1000}` : 'Save Changes'}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -1185,7 +1309,7 @@ function WorkoutCoachView({ members }) {
   const [exercises, setExercises] = useState([])
   const [selectedEx, setSelectedEx] = useState(null)
 
-  const [goal, setGoal] = useState('General Fitness')
+  const [goal, setGoal] = useState(members[0]?.fitnessGoal || 'Bulk')
   const [level, setLevel] = useState(members[0]?.fitnessLevel || 'Beginner')
   const [daysPerWeek, setDaysPerWeek] = useState('3')
   const [zone, setZone] = useState('Full Gym')
@@ -1203,6 +1327,7 @@ function WorkoutCoachView({ members }) {
     if (!memberId && members.length) {
       setMemberId(String(members[0].userId))
       if (members[0].fitnessLevel) setLevel(members[0].fitnessLevel)
+      if (members[0].fitnessGoal) setGoal(members[0].fitnessGoal)
     }
   }, [members])
 
@@ -1276,6 +1401,7 @@ function WorkoutCoachView({ members }) {
                 setMemberId(uid)
                 const next = members.find((m) => String(m.userId) === String(uid))
                 if (next?.fitnessLevel) setLevel(next.fitnessLevel)
+                if (next?.fitnessGoal) setGoal(next.fitnessGoal)
               }}
             >
               <SelectTrigger className="w-full bg-surface-2 border-input"><SelectValue placeholder="Choose member" /></SelectTrigger>
@@ -1289,11 +1415,11 @@ function WorkoutCoachView({ members }) {
             </Select>
           </div>
           <div className="min-w-[155px] flex-1 space-y-1">
-            <Label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Goal</Label>
+            <Label className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Goal</Label>
             <Select value={goal} onValueChange={setGoal}>
               <SelectTrigger className="w-full bg-surface-2 border-input"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {['Weight Loss', 'Muscle Gain', 'General Fitness', 'Strength Foundation'].map((g) => (
+                {['Bulk', 'Cutting', 'General Fitness', 'Strength Foundation'].map((g) => (
                   <SelectItem key={g} value={g}>{g}</SelectItem>
                 ))}
               </SelectContent>
@@ -1396,11 +1522,11 @@ function WorkoutCoachView({ members }) {
             <Table>
               <TableHeader>
                 <TableRow className="bg-surface-2 hover:bg-surface-2">
-                  <TableHead className="font-mono text-[10px] uppercase tracking-wider">Day</TableHead>
-                  <TableHead className="font-mono text-[10px] uppercase tracking-wider">Exercise</TableHead>
-                  <TableHead className="font-mono text-[10px] uppercase tracking-wider">Muscle</TableHead>
-                  <TableHead className="font-mono text-[10px] uppercase tracking-wider">Station</TableHead>
-                  <TableHead className="text-right font-mono text-[10px] uppercase tracking-wider">Sets × Reps</TableHead>
+                  <TableHead className="font-mono text-xs uppercase tracking-wider">Day</TableHead>
+                  <TableHead className="font-mono text-xs uppercase tracking-wider">Exercise</TableHead>
+                  <TableHead className="font-mono text-xs uppercase tracking-wider">Primary &amp; Secondary Muscles</TableHead>
+                  <TableHead className="font-mono text-xs uppercase tracking-wider">Station</TableHead>
+                  <TableHead className="text-right font-mono text-xs uppercase tracking-wider">Sets × Reps</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1421,22 +1547,29 @@ function WorkoutCoachView({ members }) {
                       <TableCell className={cn('font-mono text-xs', isRowSelected ? 'text-volt font-semibold' : 'text-muted-foreground')}>
                         {item.dayOfWeek}
                       </TableCell>
-                      <TableCell className={cn('font-medium', isRowSelected && 'text-volt')}>
+                      <TableCell className={cn('font-semibold text-sm', isRowSelected && 'text-volt')}>
                         {item.exerciseName}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{item.muscleGroup}</TableCell>
+                      <TableCell>
+                        <div className="text-xs leading-snug">
+                          <span className="font-semibold text-[#D4FF3F]">{item.primaryMuscles || fullEx?.primaryMuscles || item.muscleGroup}</span>
+                          {(item.secondaryMuscles || fullEx?.secondaryMuscles) && (
+                            <p className="text-[#38BDF8] mt-0.5">+ {item.secondaryMuscles || fullEx?.secondaryMuscles}</p>
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell>
                         <span
                           className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[11px] font-medium max-w-[130px]',
-                            isMach ? 'bg-[#6CC6FF]/15 text-[#6CC6FF]' : 'bg-[#3DDC97]/15 text-[#3DDC97]'
+                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold max-w-[155px]',
+                            isMach ? 'bg-[#38BDF8]/15 text-[#38BDF8]' : 'bg-[#22C55E]/15 text-[#22C55E]'
                           )}
                         >
-                          <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', isMach ? 'bg-[#6CC6FF]' : 'bg-[#3DDC97]')} />
+                          <span className={cn('h-2 w-2 rounded-full shrink-0', isMach ? 'bg-[#38BDF8]' : 'bg-[#22C55E]')} />
                           <span className="truncate">{(item.equipment || '').replace('Machine: ', '')}</span>
                         </span>
                       </TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      <TableCell className="text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
                         {item.sets} × {item.reps}
                       </TableCell>
                     </TableRow>
@@ -1792,11 +1925,11 @@ function ExerciseLibraryView() {
           <Table>
             <TableHeader>
               <TableRow className="bg-surface-2 hover:bg-surface-2">
-                <TableHead className="w-12 font-mono text-[10px] uppercase tracking-wider">ID</TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">Workout</TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">Muscle</TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">Difficulty</TableHead>
-                <TableHead className="font-mono text-[10px] uppercase tracking-wider">Station</TableHead>
+                <TableHead className="w-12 font-mono text-xs uppercase tracking-wider">ID</TableHead>
+                <TableHead className="font-mono text-xs uppercase tracking-wider">Workout</TableHead>
+                <TableHead className="font-mono text-xs uppercase tracking-wider">Primary &amp; Secondary</TableHead>
+                <TableHead className="font-mono text-xs uppercase tracking-wider">Difficulty</TableHead>
+                <TableHead className="font-mono text-xs uppercase tracking-wider">Station</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1815,17 +1948,24 @@ function ExerciseLibraryView() {
                     <TableCell className={cn('font-mono text-xs', isSelected ? 'text-volt' : 'text-muted-foreground')}>
                       #{ex.exerciseId}
                     </TableCell>
-                    <TableCell className={cn('font-medium', isSelected && 'text-volt')}>{ex.name}</TableCell>
-                    <TableCell className="text-muted-foreground">{ex.muscleGroup}</TableCell>
-                    <TableCell className="text-muted-foreground">{ex.difficulty}</TableCell>
+                    <TableCell className={cn('font-semibold text-sm', isSelected && 'text-volt')}>{ex.name}</TableCell>
+                    <TableCell>
+                      <div className="text-xs leading-snug">
+                        <span className="font-semibold text-[#D4FF3F]">{ex.primaryMuscles || ex.muscleGroup}</span>
+                        {ex.secondaryMuscles && (
+                          <p className="text-[#38BDF8] mt-0.5">+ {ex.secondaryMuscles}</p>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-xs font-medium text-muted-foreground">{ex.difficulty}</TableCell>
                     <TableCell>
                       <span
                         className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium max-w-[140px]',
-                          isMach ? 'bg-[#6CC6FF]/15 text-[#6CC6FF]' : 'bg-[#3DDC97]/15 text-[#3DDC97]'
+                          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold max-w-[155px]',
+                          isMach ? 'bg-[#38BDF8]/15 text-[#38BDF8]' : 'bg-[#22C55E]/15 text-[#22C55E]'
                         )}
                       >
-                        <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', isMach ? 'bg-[#6CC6FF]' : 'bg-[#3DDC97]')} />
+                        <span className={cn('h-2 w-2 rounded-full shrink-0', isMach ? 'bg-[#38BDF8]' : 'bg-[#22C55E]')} />
                         <span className="truncate">{ex.equipment.replace('Machine: ', '')}</span>
                       </span>
                     </TableCell>
@@ -1985,16 +2125,16 @@ function ExpiryAlertsView({ members, onRenewMember }) {
                 <TableCell>
                   <span
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums',
+                      'inline-flex items-center gap-2 rounded-full px-3 py-1 font-mono text-xs font-semibold tabular-nums',
                       a.status !== 'Active'
-                        ? 'bg-[#FF5C7A]/15 text-[#FF5C7A]'
-                        : 'bg-[#FFB547]/15 text-[#FFB547]'
+                        ? 'bg-[#F43F5E]/15 text-[#F43F5E]'
+                        : 'bg-[#F59E0B]/15 text-[#F59E0B]'
                     )}
                   >
                     <span
                       className={cn(
-                        'h-1.5 w-1.5 rounded-full',
-                        a.status !== 'Active' ? 'bg-[#FF5C7A]' : 'bg-[#FFB547]'
+                        'h-2 w-2 rounded-full',
+                        a.status !== 'Active' ? 'bg-[#F43F5E]' : 'bg-[#F59E0B]'
                       )}
                     />
                     {a.balanceLabel}

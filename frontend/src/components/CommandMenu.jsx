@@ -5,6 +5,7 @@ import {
   Dumbbell,
   LayoutDashboard,
   Moon,
+  ScanLine,
   Shield,
   Sun,
   UserCheck,
@@ -164,6 +165,7 @@ export function CommandMenu({
         <CommandGroup heading="Workspace Navigation">
           {[
             { id: 'overview', label: 'Dashboard', icon: LayoutDashboard, kbd: 'G D' },
+            { id: 'checkin', label: 'Member Check-In', icon: ScanLine, kbd: 'G C' },
             { id: 'directory', label: 'Members', icon: Users, kbd: 'G M' },
             { id: 'walkins', label: 'Walk-Ins', icon: UserCheck, kbd: 'G I' },
             { id: 'workouts', label: 'Workouts & Exercises', icon: Dumbbell, kbd: 'G W' },

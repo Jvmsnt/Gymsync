@@ -2,11 +2,23 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { CheckCircle2, Clock, Cpu, Dumbbell, LogOut, Printer, Repeat, ScanLine, ShieldAlert, UserCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+
+const SPLIT_DAY_OPTIONS = ['Auto', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 async function postCheckInApi(path, body) {
   const res = await fetch(path, {
@@ -19,8 +31,16 @@ async function postCheckInApi(path, body) {
   return data
 }
 
-export function MemberCheckInView({ members, checkIns, selectedCheckInId, onSelectCheckInId, onRefresh }) {
+export function MemberCheckInView({
+  members,
+  checkIns,
+  stationOccupancy = [],
+  selectedCheckInId,
+  onSelectCheckInId,
+  onRefresh,
+}) {
   const [query, setQuery] = useState('')
+  const [splitDay, setSplitDay] = useState('Auto')
   const [checkingIn, setCheckingIn] = useState(false)
 
   const todayIso = useMemo(() => {
@@ -31,9 +51,24 @@ export function MemberCheckInView({ members, checkIns, selectedCheckInId, onSele
     return `${y}-${m}-${day}`
   }, [])
 
+  const nowMin = useMemo(() => {
+    const d = new Date()
+    return d.getHours() * 60 + d.getMinutes()
+  }, [checkIns, stationOccupancy])
+
   const todaysActive = useMemo(
     () => (checkIns || []).filter((c) => c.visitDate === todayIso && c.checkedIn),
     [checkIns, todayIso]
+  )
+
+  const todaysCompleted = useMemo(
+    () => (checkIns || []).filter((c) => c.visitDate === todayIso && !c.checkedIn),
+    [checkIns, todayIso]
+  )
+
+  const busyStationsCount = useMemo(
+    () => (stationOccupancy || []).filter((s) => s.status !== 'Open').length,
+    [stationOccupancy]
   )
 
   const activeMembers = useMemo(
@@ -58,7 +93,8 @@ export function MemberCheckInView({ members, checkIns, selectedCheckInId, onSele
   const triggerCheckIn = async (payload, labelHint) => {
     setCheckingIn(true)
     try {
-      const res = await postCheckInApi('/api/checkins', payload)
+      const requestPayload = splitDay !== 'Auto' ? { ...payload, splitDay } : payload
+      const res = await postCheckInApi('/api/checkins', requestPayload)
       onSelectCheckInId?.(res.checkIn.checkinId)
       await onRefresh()
       if (res.alreadyCheckedIn) {
@@ -131,6 +167,20 @@ export function MemberCheckInView({ members, checkIns, selectedCheckInId, onSele
               placeholder="Scan Pass #ID, @username, or type member name (e.g., #3, Carlos)..."
               className="h-11 pl-11 text-base bg-surface-2 border-input"
             />
+          </div>
+          <div className="w-full sm:w-44">
+            <Select value={splitDay} onValueChange={setSplitDay}>
+              <SelectTrigger className="w-full !h-11 bg-surface-2 border-input text-sm">
+                <SelectValue placeholder="Split Day" />
+              </SelectTrigger>
+              <SelectContent>
+                {SPLIT_DAY_OPTIONS.map((d) => (
+                  <SelectItem key={d} value={d}>
+                    {d === 'Auto' ? 'Auto Split Day' : `${d} Split`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <Button type="submit" size="lg" disabled={checkingIn} className="h-11 text-sm font-semibold cursor-pointer active:scale-[0.97]">
             <UserCheck className="h-4 w-4" />
@@ -226,7 +276,9 @@ export function MemberCheckInView({ members, checkIns, selectedCheckInId, onSele
                     <CheckCircle2 className="h-4 w-4 text-[#22C55E]" />
                     Continuous Flow Schedule — move straight from Station 1 to {(currentCheckIn.reservations || []).length} with zero queue wait
                   </span>
-                  <span className="font-mono text-muted-foreground">12 min / station</span>
+                  <span className="font-mono text-muted-foreground">
+                    12 min / station · {(currentCheckIn.reservations || []).length * 12} min total
+                  </span>
                 </div>
 
                 <div className="space-y-3">
@@ -293,77 +345,179 @@ export function MemberCheckInView({ members, checkIns, selectedCheckInId, onSele
           )}
         </Card>
 
-        {/* Right 4 cols: Live Floor Roster */}
+        {/* Right 4 cols: Live Floor Roster, Station Board & Completed */}
         <Card className="no-print xl:col-span-4 border-border bg-card shadow-none py-5 gap-4">
-          <CardHeader className="px-5 space-y-1">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base">Currently on Gym Floor</CardTitle>
-              <span className="rounded-full bg-[#22C55E]/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-[#22C55E]">
-                {todaysActive.length} Active
-              </span>
-            </div>
-            <CardDescription className="text-xs">
-              Click any member to inspect their reserved stations or check them out when finished.
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent className="px-5 space-y-2.5">
-            {todaysActive.map((ci) => {
-              const isSelected = currentCheckIn?.checkinId === ci.checkinId
-              const firstRes = (ci.reservations || [])[0]
-              return (
-                <div
-                  key={ci.checkinId}
-                  onClick={() => onSelectCheckInId?.(ci.checkinId)}
-                  className={cn(
-                    'rounded-xl border p-3.5 cursor-pointer transition-colors space-y-2',
-                    isSelected
-                      ? 'border-volt bg-[#D4FF3F]/10'
-                      : 'border-border bg-surface-2 hover:bg-surface-3/80'
-                  )}
+          <Tabs defaultValue="floor" className="gap-3">
+            <CardHeader className="px-5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">Gym Floor Live</CardTitle>
+                <Badge
+                  variant="outline"
+                  className="border-[#22C55E]/40 bg-[#22C55E]/15 font-mono text-xs font-semibold text-[#22C55E]"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Avatar className="h-8 w-8 border border-input shrink-0">
-                        <AvatarFallback className="bg-surface-3 font-mono text-xs font-bold">
-                          {(ci.memberName || 'M').slice(0, 2).toUpperCase()}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">{ci.memberName}</p>
-                        <p className="font-mono text-xs text-muted-foreground">
-                          In {ci.timeIn} · {ci.splitDayLabel}
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleTimeOut(ci)
-                      }}
-                      className="shrink-0 border-input bg-card hover:bg-surface-3 cursor-pointer"
-                    >
-                      Out
-                    </Button>
-                  </div>
-                  {firstRes && (
-                    <p className="font-mono text-xs text-[#38BDF8] truncate">
-                      Next: {firstRes.stationName} ({firstRes.startTime})
-                    </p>
-                  )}
-                </div>
-              )
-            })}
-
-            {todaysActive.length === 0 && (
-              <div className="py-8 text-center text-sm text-muted-foreground space-y-2">
-                <ShieldAlert className="h-6 w-6 mx-auto opacity-60" />
-                <p>No members currently checked in on the floor.</p>
+                  {todaysActive.length} Active
+                </Badge>
               </div>
-            )}
-          </CardContent>
+              <TabsList className="w-full grid grid-cols-3 bg-surface-2 border border-border">
+                <TabsTrigger value="floor" className="text-xs">
+                  On Floor ({todaysActive.length})
+                </TabsTrigger>
+                <TabsTrigger value="stations" className="text-xs">
+                  Stations ({busyStationsCount})
+                </TabsTrigger>
+                <TabsTrigger value="completed" className="text-xs">
+                  Done ({todaysCompleted.length})
+                </TabsTrigger>
+              </TabsList>
+            </CardHeader>
+
+            <CardContent className="px-5">
+              <TabsContent value="floor" className="space-y-2.5 mt-0">
+                {todaysActive.map((ci) => {
+                  const isSelected = currentCheckIn?.checkinId === ci.checkinId
+                  const reservations = ci.reservations || []
+                  const nextRes =
+                    reservations.find((sr) => sr.endMinute > nowMin) || reservations[reservations.length - 1]
+                  return (
+                    <div
+                      key={ci.checkinId}
+                      onClick={() => onSelectCheckInId?.(ci.checkinId)}
+                      className={cn(
+                        'rounded-xl border p-3.5 cursor-pointer transition-colors space-y-2',
+                        isSelected
+                          ? 'border-volt bg-[#D4FF3F]/10'
+                          : 'border-border bg-surface-2 hover:bg-surface-3/80'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Avatar className="h-8 w-8 border border-input shrink-0">
+                            <AvatarFallback className="bg-surface-3 font-mono text-xs font-bold">
+                              {(ci.memberName || 'M').slice(0, 2).toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-foreground">{ci.memberName}</p>
+                            <p className="font-mono text-xs text-muted-foreground">
+                              In {ci.timeIn} · {ci.splitDayLabel}
+                            </p>
+                          </div>
+                        </div>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleTimeOut(ci)
+                          }}
+                          className="shrink-0 border-input bg-card hover:bg-surface-3 cursor-pointer"
+                        >
+                          Out
+                        </Button>
+                      </div>
+                      {nextRes && (
+                        <p className="font-mono text-xs text-[#38BDF8] truncate">
+                          {nextRes.startMinute <= nowMin && nextRes.endMinute > nowMin ? 'Now' : 'Next'}:{' '}
+                          {nextRes.stationName} ({nextRes.startTime})
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
+
+                {todaysActive.length === 0 && (
+                  <div className="py-8 text-center text-sm text-muted-foreground space-y-2">
+                    <ShieldAlert className="h-6 w-6 mx-auto opacity-60" />
+                    <p>No members currently checked in on the floor.</p>
+                  </div>
+                )}
+              </TabsContent>
+
+              <TabsContent value="stations" className="mt-0">
+                <ScrollArea className={stationOccupancy.length > 6 ? 'h-[430px] pr-2' : 'max-h-[430px]'}>
+                  <div className="space-y-2">
+                    {stationOccupancy.map((st) => {
+                      const isOccupied = st.status === 'Occupied'
+                      const isInUse = st.status === 'In Use'
+                      const isScheduled = st.status === 'Scheduled'
+                      return (
+                        <div
+                          key={st.stationName}
+                          className="rounded-xl border border-border bg-surface-2 px-3.5 py-2.5 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-foreground truncate">
+                              {st.stationName}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                'font-mono text-[10px] shrink-0',
+                                isOccupied && 'border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#F43F5E]',
+                                isInUse && 'border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#F59E0B]',
+                                isScheduled && 'border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#38BDF8]',
+                                !isOccupied && !isInUse && !isScheduled && 'border-[#22C55E]/30 bg-[#22C55E]/10 text-[#22C55E]'
+                              )}
+                            >
+                              {st.status} · {st.activeNow}/{st.capacity}
+                            </Badge>
+                          </div>
+                          {st.currentHolder ? (
+                            <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground">
+                              <span className="truncate">{st.currentHolder}</span>
+                              <span className="shrink-0 text-[#38BDF8]">{st.timeWindow}</span>
+                            </div>
+                          ) : (
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              {st.isMachine ? 'Single-user machine · Available' : `Open zone · ${st.capacity} slots free`}
+                            </p>
+                          )}
+                        </div>
+                      )
+                    })}
+                    {stationOccupancy.length === 0 && (
+                      <div className="py-8 text-center text-sm text-muted-foreground">
+                        No station data loaded yet.
+                      </div>
+                    )}
+                  </div>
+                </ScrollArea>
+              </TabsContent>
+
+              <TabsContent value="completed" className="space-y-2.5 mt-0">
+                {todaysCompleted.map((ci) => {
+                  const isSelected = currentCheckIn?.checkinId === ci.checkinId
+                  return (
+                    <div
+                      key={ci.checkinId}
+                      onClick={() => onSelectCheckInId?.(ci.checkinId)}
+                      className={cn(
+                        'rounded-xl border p-3.5 cursor-pointer transition-colors space-y-1',
+                        isSelected
+                          ? 'border-volt bg-[#D4FF3F]/10'
+                          : 'border-border bg-surface-2 hover:bg-surface-3/80'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-semibold text-foreground">{ci.memberName}</p>
+                        <Badge variant="secondary" className="font-mono text-[10px]">
+                          {ci.splitDayLabel}
+                        </Badge>
+                      </div>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {ci.timeIn} to {ci.timeOut} · {(ci.reservations || []).length} stations
+                      </p>
+                    </div>
+                  )
+                })}
+                {todaysCompleted.length === 0 && (
+                  <div className="py-8 text-center text-sm text-muted-foreground">
+                    No completed sessions logged today yet.
+                  </div>
+                )}
+              </TabsContent>
+            </CardContent>
+          </Tabs>
         </Card>
       </div>
     </div>

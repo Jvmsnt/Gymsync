@@ -166,6 +166,7 @@ CREATE TABLE StationReservation (
     start_minute     INT          NOT NULL,
     end_minute       INT          NOT NULL,
     slot_order       INT          NOT NULL,
+    rotated          TINYINT(1)   NOT NULL DEFAULT 0,
     CONSTRAINT fk_res_checkin
         FOREIGN KEY (checkin_id) REFERENCES MemberCheckIn(checkin_id)
         ON DELETE CASCADE,

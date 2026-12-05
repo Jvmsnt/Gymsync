@@ -736,6 +736,8 @@ public final class gymsyncapp extends JFrame {
             ensureColumn(conn, "Membership", "fee_paid DECIMAL(10,2) NOT NULL DEFAULT 1000.00");
             ensureColumn(conn, "WalkInVisit", "discount_type VARCHAR(20) NOT NULL DEFAULT 'Regular'");
             ensureColumn(conn, "WalkInVisit", "discount_id_no VARCHAR(60) NULL");
+            ensureColumn(conn, "MemberCheckIn", "workout_plan_id INTEGER NOT NULL DEFAULT 0");
+            ensureColumn(conn, "StationReservation", "rotated INTEGER NOT NULL DEFAULT 0");
         }
 
         private void syncIfDatabaseEmpty(Connection conn) throws SQLException {
@@ -1169,7 +1171,7 @@ public final class gymsyncapp extends JFrame {
             for (int uid : new int[]{3, 6}) {
                 User u = users.stream().filter(x -> x.userId == uid).findFirst().orElse(null);
                 if (u != null) {
-                    buildAndStoreMemberCheckIn(u, LocalDate.now(), nowMin, false);
+                    buildAndStoreMemberCheckIn(u, LocalDate.now(), nowMin, false, null);
                 }
             }
         }
@@ -1866,6 +1868,10 @@ public final class gymsyncapp extends JFrame {
         }
 
         public MemberCheckIn checkInMemberAndReserveStations(int userId) {
+            return checkInMemberAndReserveStations(userId, null);
+        }
+
+        public MemberCheckIn checkInMemberAndReserveStations(int userId, String preferredSplitDay) {
             User member = users.stream()
                     .filter(u -> u.userId == userId && "Member".equalsIgnoreCase(u.role))
                     .findFirst()
@@ -1884,7 +1890,7 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             int nowMin = LocalTime.now().getHour() * 60 + LocalTime.now().getMinute();
-            return buildAndStoreMemberCheckIn(member, today, nowMin, jdbcAvailable);
+            return buildAndStoreMemberCheckIn(member, today, nowMin, jdbcAvailable, preferredSplitDay);
         }
 
         private static int countStationOverlaps(List<StationReservation> active, String station, int start, int end) {
@@ -1903,7 +1909,8 @@ public final class gymsyncapp extends JFrame {
             return equipment.replace("Machine: ", "").trim();
         }
 
-        private MemberCheckIn buildAndStoreMemberCheckIn(User member, LocalDate date, int startMin, boolean persistJdbc) {
+        private MemberCheckIn buildAndStoreMemberCheckIn(User member, LocalDate date, int startMin,
+                                                         boolean persistJdbc, String preferredSplitDay) {
             List<WorkoutPlan> plans = getWorkoutPlansByUser(member.userId);
             WorkoutPlan plan = plans.isEmpty() ? null : plans.get(0);
             if (plan == null || plan.exercises.isEmpty()) {
@@ -1928,19 +1935,33 @@ public final class gymsyncapp extends JFrame {
                 byDay.computeIfAbsent(d, k -> new ArrayList<>()).add(item);
             }
             List<String> dayKeys = new ArrayList<>(byDay.keySet());
-            String todayWeekday = date.getDayOfWeek().name();
             String selectedDay = dayKeys.get(0);
-            boolean matchedWeekday = false;
-            for (String key : dayKeys) {
-                if (key.equalsIgnoreCase(todayWeekday)) {
-                    selectedDay = key;
-                    matchedWeekday = true;
-                    break;
+            boolean matchedDay = false;
+            if (preferredSplitDay != null && !preferredSplitDay.trim().isEmpty()) {
+                for (String key : dayKeys) {
+                    if (key.equalsIgnoreCase(preferredSplitDay.trim())) {
+                        selectedDay = key;
+                        matchedDay = true;
+                        break;
+                    }
                 }
-            }
-            if (!matchedWeekday && !dayKeys.isEmpty()) {
-                long pastCount = memberCheckIns.stream().filter(c -> c.userId == member.userId).count();
-                selectedDay = dayKeys.get((int) (pastCount % dayKeys.size()));
+                if (!matchedDay) {
+                    throw new IllegalArgumentException(member.getFullName() + "'s current plan only schedules: "
+                            + String.join(", ", dayKeys) + ".");
+                }
+            } else {
+                String todayWeekday = date.getDayOfWeek().name();
+                for (String key : dayKeys) {
+                    if (key.equalsIgnoreCase(todayWeekday)) {
+                        selectedDay = key;
+                        matchedDay = true;
+                        break;
+                    }
+                }
+                if (!matchedDay && !dayKeys.isEmpty()) {
+                    long pastCount = memberCheckIns.stream().filter(c -> c.userId == member.userId).count();
+                    selectedDay = dayKeys.get((int) (pastCount % dayKeys.size()));
+                }
             }
 
             List<WorkoutPlanExercise> remaining = new ArrayList<>(byDay.getOrDefault(selectedDay, Collections.emptyList()));

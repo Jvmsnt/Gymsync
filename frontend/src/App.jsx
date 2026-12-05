@@ -105,6 +105,7 @@ export default function App() {
   const [checkIns, setCheckIns] = useState([])
   const [checkInStats, setCheckInStats] = useState({ activeFloorCount: 0, todayMemberCheckIns: 0 })
   const [activeReservations, setActiveReservations] = useState([])
+  const [stationOccupancy, setStationOccupancy] = useState([])
   const [selectedCheckInId, setSelectedCheckInId] = useState(null)
   const [report, setReport] = useState(null)
   const [drawerMember, setDrawerMember] = useState(null)
@@ -146,6 +147,7 @@ export default function App() {
         todayMemberCheckIns: cRes.todayMemberCheckIns ?? 0,
       })
       setActiveReservations(cRes.activeReservations || [])
+      setStationOccupancy(cRes.stationOccupancy || [])
       setReport(rRes)
       setDrawerMember((prev) => (prev ? list.find((m) => m.userId === prev.userId) || null : null))
     } catch (e) {
@@ -515,6 +517,7 @@ export default function App() {
                       <MemberCheckInView
                         members={members}
                         checkIns={checkIns}
+                        stationOccupancy={stationOccupancy}
                         selectedCheckInId={selectedCheckInId}
                         onSelectCheckInId={setSelectedCheckInId}
                         onRefresh={loadWorkspaceData}

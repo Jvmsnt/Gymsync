@@ -7,6 +7,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -374,10 +375,13 @@ public final class GymsyncServer {
             if ("/api/checkins".equals(path)) {
                 if ("GET".equals(method)) {
                     LocalDate today = LocalDate.now();
+                    int nowMin = LocalTime.now().getHour() * 60 + LocalTime.now().getMinute();
                     List<String> checkInArr = new ArrayList<>();
                     int activeFloorCount = 0;
                     int todayMemberCheckIns = 0;
+                    int completedTodayCount = 0;
                     List<String> activeResArr = new ArrayList<>();
+                    List<gymsyncapp.StationReservation> floorResList = new ArrayList<>();
                     for (gymsyncapp.MemberCheckIn ci : repo.getMemberCheckIns()) {
                         checkInArr.add(checkInJson(ci));
                         if (today.equals(ci.visitDate)) {
@@ -386,7 +390,10 @@ public final class GymsyncServer {
                                 activeFloorCount++;
                                 for (gymsyncapp.StationReservation sr : ci.reservations) {
                                     activeResArr.add(stationReservationJson(sr));
+                                    floorResList.add(sr);
                                 }
+                            } else {
+                                completedTodayCount++;
                             }
                         }
                     }
@@ -394,7 +401,9 @@ public final class GymsyncServer {
                             "checkIns", arr(checkInArr),
                             "activeFloorCount", activeFloorCount,
                             "todayMemberCheckIns", todayMemberCheckIns,
-                            "activeReservations", arr(activeResArr)
+                            "completedTodayCount", completedTodayCount,
+                            "activeReservations", arr(activeResArr),
+                            "stationOccupancy", arr(buildStationOccupancyList(floorResList, nowMin))
                     ));
                     return;
                 }
@@ -405,10 +414,19 @@ public final class GymsyncServer {
                         sendError(ex, 404, "No matching member found for Pass #ID or name.");
                         return;
                     }
+                    String rawSplitDay = b.getOrDefault("splitDay", "").trim();
+                    String preferredDay = null;
+                    if (!rawSplitDay.isEmpty() && !"Auto".equalsIgnoreCase(rawSplitDay)) {
+                        preferredDay = normalizeDayOfWeek(rawSplitDay);
+                        if (preferredDay == null) {
+                            sendError(ex, 400, "splitDay must be Auto or a valid weekday (Monday through Sunday).");
+                            return;
+                        }
+                    }
                     LocalDate today = LocalDate.now();
                     boolean already = repo.getMemberCheckIns().stream()
                             .anyMatch(c -> c.userId == target.userId && today.equals(c.visitDate) && c.isCheckedIn());
-                    gymsyncapp.MemberCheckIn ci = repo.checkInMemberAndReserveStations(target.userId);
+                    gymsyncapp.MemberCheckIn ci = repo.checkInMemberAndReserveStations(target.userId, preferredDay);
                     sendJson(ex, already ? 200 : 201, obj("checkIn", checkInJson(ci), "alreadyCheckedIn", already));
                     return;
                 }
@@ -419,6 +437,10 @@ public final class GymsyncServer {
                 int id = parsePositiveInt(rawId, "check-in ID");
                 gymsyncapp.MemberCheckIn existing = repo.getMemberCheckInById(id);
                 if (existing == null) { sendError(ex, 404, "Member check-in not found."); return; }
+                if (!existing.isCheckedIn()) {
+                    sendError(ex, 400, "Member check-in was already checked out at " + existing.timeOut + ".");
+                    return;
+                }
                 repo.checkOutMember(id);
                 sendJson(ex, 200, obj("checkIn", checkInJson(existing)));
                 return;
@@ -921,11 +943,24 @@ public final class GymsyncServer {
             if (m.username != null && m.username.equalsIgnoreCase(lower)) return m;
             if (m.getFullName().equalsIgnoreCase(lower)) return m;
         }
+        List<gymsyncapp.User> matches = new ArrayList<>();
         for (gymsyncapp.User m : repo.getMembers()) {
             if (m.getFullName().toLowerCase(Locale.ROOT).contains(lower)
                     || (m.username != null && m.username.toLowerCase(Locale.ROOT).contains(lower))) {
-                return m;
+                matches.add(m);
             }
+        }
+        if (matches.size() == 1) return matches.get(0);
+        if (matches.size() > 1) {
+            List<String> preview = new ArrayList<>();
+            for (int i = 0; i < Math.min(4, matches.size()); i++) {
+                gymsyncapp.User m = matches.get(i);
+                preview.add(String.format(Locale.ROOT, "#%04d %s", m.userId, m.getFullName()));
+            }
+            String extra = matches.size() > 4 ? " (+" + (matches.size() - 4) + " more)" : "";
+            throw new IllegalArgumentException(
+                    "Multiple members match '" + clean + "': " + String.join(", ", preview) + extra
+                            + ". Enter Pass #ID or full name.");
         }
         return null;
     }
@@ -1355,6 +1390,107 @@ public final class GymsyncServer {
         );
     }
 
+    private List<String> buildStationOccupancyList(List<gymsyncapp.StationReservation> floorResList, int nowMin) {
+        Map<String, Boolean> stationMachineMap = new LinkedHashMap<>();
+        for (gymsyncapp.Exercise exItem : repo.getAllExercises()) {
+            String eq = exItem.equipment != null ? exItem.equipment.trim() : "";
+            String label = eq.isEmpty() ? "Open Floor" : eq.replace("Machine: ", "").trim();
+            boolean isMach = gymsyncapp.Exercise.isMachineEquipment(eq);
+            stationMachineMap.merge(label, isMach, (a, b) -> a || b);
+        }
+        for (gymsyncapp.StationReservation sr : floorResList) {
+            if (sr.stationName != null && !sr.stationName.trim().isEmpty()) {
+                stationMachineMap.putIfAbsent(sr.stationName.trim(), true);
+            }
+        }
+
+        List<StationSnapshot> snapshots = new ArrayList<>();
+        for (Map.Entry<String, Boolean> entry : stationMachineMap.entrySet()) {
+            String station = entry.getKey();
+            boolean isMach = entry.getValue();
+            int cap = isMach ? 1 : 4;
+            List<gymsyncapp.StationReservation> nowHolders = new ArrayList<>();
+            List<gymsyncapp.StationReservation> upcoming = new ArrayList<>();
+            for (gymsyncapp.StationReservation sr : floorResList) {
+                if (sr.stationName != null && sr.stationName.equalsIgnoreCase(station)) {
+                    if (sr.startMinute <= nowMin && sr.endMinute > nowMin) {
+                        nowHolders.add(sr);
+                    } else if (sr.startMinute > nowMin) {
+                        upcoming.add(sr);
+                    }
+                }
+            }
+            upcoming.sort(Comparator.comparingInt(s -> s.startMinute));
+
+            int activeNow = nowHolders.size();
+            int queuedSlots = activeNow + upcoming.size();
+            String status = activeNow >= cap ? "Occupied"
+                    : (activeNow > 0 ? "In Use" : (queuedSlots > 0 ? "Scheduled" : "Open"));
+            String holderLabel = "";
+            String nextWindow = "";
+            if (!nowHolders.isEmpty()) {
+                gymsyncapp.StationReservation primary = nowHolders.get(0);
+                holderLabel = primary.memberName + (nowHolders.size() > 1 ? " +" + (nowHolders.size() - 1) : "");
+                int earliestEnd = nowHolders.stream().mapToInt(s -> s.endMinute).min().orElse(primary.endMinute);
+                nextWindow = gymsyncapp.StationReservation.formatMinute(primary.startMinute)
+                        + " - " + gymsyncapp.StationReservation.formatMinute(earliestEnd);
+            } else if (!upcoming.isEmpty()) {
+                gymsyncapp.StationReservation next = upcoming.get(0);
+                holderLabel = "Next: " + next.memberName;
+                nextWindow = gymsyncapp.StationReservation.formatMinute(next.startMinute)
+                        + " - " + gymsyncapp.StationReservation.formatMinute(next.endMinute);
+            }
+            int priority = "Occupied".equals(status) ? 0 : ("In Use".equals(status) ? 1 : ("Scheduled".equals(status) ? 2 : 3));
+            snapshots.add(new StationSnapshot(station, isMach, cap, activeNow, queuedSlots, status, holderLabel, nextWindow, priority));
+        }
+        snapshots.sort(Comparator.comparingInt((StationSnapshot s) -> s.priority).thenComparing(s -> s.stationName));
+
+        List<String> out = new ArrayList<>(snapshots.size());
+        for (StationSnapshot s : snapshots) {
+            out.add(obj(
+                    "stationName", s.stationName,
+                    "isMachine", s.isMachine,
+                    "capacity", s.capacity,
+                    "activeNow", s.activeNow,
+                    "queuedSlots", s.queuedSlots,
+                    "status", s.status,
+                    "currentHolder", s.currentHolder,
+                    "timeWindow", s.timeWindow
+            ));
+        }
+        return out;
+    }
+
+    private static final class StationSnapshot {
+        final String stationName;
+        final boolean isMachine;
+        final int capacity;
+        final int activeNow;
+        final int queuedSlots;
+        final String status;
+        final String currentHolder;
+        final String timeWindow;
+        final int priority;
+
+        StationSnapshot(String stationName, boolean isMachine, int capacity, int activeNow, int queuedSlots,
+                        String status, String currentHolder, String timeWindow, int priority) {
+            this.stationName = stationName;
+            this.isMachine = isMachine;
+            this.capacity = capacity;
+            this.activeNow = activeNow;
+            this.queuedSlots = queuedSlots;
+            this.status = status;
+            this.currentHolder = currentHolder;
+            this.timeWindow = timeWindow;
+            this.priority = priority;
+        }
+    }
+
+    private static String csvCell(String val) {
+        String s = val != null ? val : "";
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
     private String buildReportsCsv() {
         LocalDate today = LocalDate.now();
         int active = 0, expired = 0;
@@ -1375,20 +1511,48 @@ public final class GymsyncServer {
         sb.append("Report 1: Active vs Expired\nStatus,Members,Share\n");
         sb.append("Active,").append(active).append(',').append(total > 0 ? String.format(Locale.ROOT, "%.1f%%", (active * 100.0) / total) : "0%").append('\n');
         sb.append("Expired,").append(expired).append(',').append(total > 0 ? String.format(Locale.ROOT, "%.1f%%", (expired * 100.0) / total) : "0%").append('\n');
+
         sb.append("\nReport 2: Expiring Within 7 Days\nMember,End Date,Days\n");
-        for (String[] r : expSoon) sb.append('"').append(r[0].replace("\"", "\"\"")).append("\",").append(r[1]).append(',').append(r[2]).append('\n');
-        sb.append("\nReport 3: Walk-In Guest Log\nID,Guest Name,Contact,Visit Date,Time In,Time Out,Fee Paid,Upgraded\n");
+        for (String[] r : expSoon) sb.append(csvCell(r[0])).append(',').append(r[1]).append(',').append(r[2]).append('\n');
+
+        sb.append("\nReport 3: Walk-In Guest Log\nID,Guest Name,Rate Tier,ID Number,Contact,Visit Date,Time In,Time Out,Fee Paid,Upgraded\n");
         for (gymsyncapp.WalkInVisit w : repo.getWalkIns()) {
-            String nameEsc = (w.fullName != null ? w.fullName : "").replace("\"", "\"\"");
-            String contactEsc = (w.contactNo != null ? w.contactNo : "").replace("\"", "\"\"");
             sb.append(w.walkinId).append(',')
-                    .append('"').append(nameEsc).append("\",")
-                    .append('"').append(contactEsc).append("\",")
+                    .append(csvCell(w.fullName)).append(',')
+                    .append(csvCell(w.discountType != null ? w.discountType : "Regular")).append(',')
+                    .append(csvCell(w.discountIdNo)).append(',')
+                    .append(csvCell(w.contactNo)).append(',')
                     .append(w.visitDate != null ? w.visitDate : "").append(',')
-                    .append('"').append(w.timeIn != null ? w.timeIn : "").append("\",")
-                    .append('"').append(w.timeOut != null ? w.timeOut : "").append("\",")
+                    .append(csvCell(w.timeIn)).append(',')
+                    .append(csvCell(w.timeOut)).append(',')
                     .append(String.format(Locale.ROOT, "%.2f", w.feePaid)).append(',')
                     .append(w.isUpgraded() ? "Yes (#" + w.upgradedUserId + ")" : "No").append('\n');
+        }
+
+        sb.append("\nReport 4: Monthly Pass Cycles & Revenue\nMonth,Cycles Issued,Revenue (PHP)\n");
+        Map<YearMonth, Integer> monthlyCounts = new TreeMap<>(Comparator.reverseOrder());
+        Map<YearMonth, Double> monthlyRev = new TreeMap<>(Comparator.reverseOrder());
+        for (gymsyncapp.Membership ms : repo.getAllMemberships()) {
+            if (ms.startDate == null) continue;
+            YearMonth ym = YearMonth.from(ms.startDate);
+            monthlyCounts.put(ym, monthlyCounts.getOrDefault(ym, 0) + 1);
+            monthlyRev.put(ym, monthlyRev.getOrDefault(ym, 0.0) + ms.feePaid);
+        }
+        for (YearMonth ym : monthlyCounts.keySet()) {
+            sb.append(ym).append(',').append(monthlyCounts.get(ym)).append(',')
+                    .append(String.format(Locale.ROOT, "%.2f", monthlyRev.getOrDefault(ym, 0.0))).append('\n');
+        }
+
+        sb.append("\nReport 5: Today's Member Check-Ins & Reserved Stations\nCheckIn ID,Pass ID,Member,Split Day,Time In,Time Out,Stations Reserved\n");
+        for (gymsyncapp.MemberCheckIn ci : repo.getMemberCheckIns()) {
+            if (!today.equals(ci.visitDate)) continue;
+            sb.append(ci.checkinId).append(',')
+                    .append(String.format(Locale.ROOT, "#%04d", ci.userId)).append(',')
+                    .append(csvCell(ci.memberName)).append(',')
+                    .append(csvCell(ci.splitDayLabel)).append(',')
+                    .append(csvCell(ci.timeIn)).append(',')
+                    .append(csvCell(ci.isCheckedIn() ? "Inside" : ci.timeOut)).append(',')
+                    .append(ci.reservations != null ? ci.reservations.size() : 0).append('\n');
         }
         return sb.toString();
     }

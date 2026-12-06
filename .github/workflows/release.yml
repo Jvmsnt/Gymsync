@@ -100,8 +100,8 @@ jobs:
             1. Download **`${{ env.ZIP_NAME }}`** below.
             2. Right-click and select **Extract All...** anywhere on your computer.
             3. Double-click **`GymSync.exe`** inside the extracted `GymSync` folder (Java is already bundled, no install required).
-
-            Or download **`${{ env.JAR_NAME }}`** if you already have Java 17+ installed (`java -jar ${{ env.JAR_NAME }}`).
+               Or download **`${{ env.JAR_NAME }}`** if you already have Java 17+ installed (`java -jar ${{ env.JAR_NAME }}`).
+            4. Enjoy!   
 
             ### Demo Operator Accounts
             - **Admin Desk:** `admin` / `admin123`

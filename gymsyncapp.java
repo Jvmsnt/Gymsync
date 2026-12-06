@@ -611,7 +611,14 @@ public final class gymsyncapp extends JFrame {
                 loadFromJdbc(conn);
             } catch (SQLException ex) {
                 jdbcAvailable = false;
-                System.err.println("[DataRepository] JDBC initialization failed, using in-memory fallback: " + ex.getMessage());
+                String msg = ex.getMessage();
+                boolean missingDefaultSqliteDriver = !isMySqlUrl()
+                        && "jdbc:sqlite:gymsync.db".equals(JDBC_URL)
+                        && msg != null
+                        && msg.contains("No suitable driver");
+                if (!missingDefaultSqliteDriver) {
+                    System.err.println("[DataRepository] JDBC initialization failed, using in-memory fallback: " + msg);
+                }
             }
         }
 
@@ -5074,11 +5081,24 @@ public final class gymsyncapp extends JFrame {
         dlg.setVisible(true);
     }
 
-    public static void main(String[] args) {
-        installLookAndFeel(false);
-        SwingUtilities.invokeLater(() -> {
-            gymsyncapp app = new gymsyncapp();
-            app.setVisible(true);
-        });
+    public static void main(String[] args) throws Exception {
+        boolean useSwing = "swing".equalsIgnoreCase(System.getProperty("gymsync.ui", ""));
+        if (!useSwing && args != null) {
+            for (String arg : args) {
+                if ("--swing".equalsIgnoreCase(arg) || "-swing".equalsIgnoreCase(arg)) {
+                    useSwing = true;
+                    break;
+                }
+            }
+        }
+        if (useSwing) {
+            installLookAndFeel(false);
+            SwingUtilities.invokeLater(() -> {
+                gymsyncapp app = new gymsyncapp();
+                app.setVisible(true);
+            });
+            return;
+        }
+        GymsyncServer.main(args);
     }
 }

@@ -29,7 +29,7 @@ if (Test-Path $ReleaseDir) { Remove-Item -Recurse -Force $ReleaseDir }
 New-Item -ItemType Directory -Force -Path $ClassesDir, $InputDir, $AppImageDir, $ReleaseDir | Out-Null
 
 Write-Host "[2/6] Compiling Java backend..."
-javac -Xlint:deprecation -d $ClassesDir -cp "lib/*" GymsyncServer.java gymsyncapp.java
+javac -encoding UTF-8 -Xlint:deprecation -d $ClassesDir -cp "lib/*" GymsyncServer.java gymsyncapp.java
 if ($LASTEXITCODE -ne 0) { throw "Java compilation failed with exit code $LASTEXITCODE" }
 
 Write-Host "[3/6] Embedding frontend/dist inside JAR resources..."

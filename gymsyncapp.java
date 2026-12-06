@@ -1420,7 +1420,7 @@ public final class gymsyncapp extends JFrame {
         }
 
         /**
-         * Atomically registers a new member, issues their initial membership pass, and optionally
+         * Automically registers a new member, issues their initial membership pass, and optionally
          * marks a walk-in visit as upgraded within a single JDBC transaction.
          */
         public Membership registerMemberWithPass(User u, String rawPassword, LocalDate startDate,

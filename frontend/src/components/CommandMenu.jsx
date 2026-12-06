@@ -20,7 +20,6 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-  CommandShortcut,
 } from '@/components/ui/command'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { cn } from '@/lib/utils'
@@ -71,7 +70,7 @@ export function CommandMenu({
             return (
               <CommandItem
                 key={m.userId}
-                value={`${m.fullName} ${m.username} ${m.contactNo} #${m.userId} ${m.fitnessLevel}`}
+                value={`${m.fullName} ${m.username} ${m.contactNo} #${m.userId} #${String(m.userId).padStart(3, '0')} #${String(m.userId).padStart(4, '0')} ${m.fitnessLevel}`}
                 onSelect={() => {
                   onOpenChange(false)
                   onSelectMember(m)
@@ -124,7 +123,6 @@ export function CommandMenu({
             >
               <UserCheck className="h-4 w-4 text-volt" />
               <span>Log Walk-In Guest (Day Pass)</span>
-              <CommandShortcut>G I</CommandShortcut>
             </CommandItem>
           )}
           <CommandItem
@@ -135,7 +133,6 @@ export function CommandMenu({
           >
             <UserPlus className="h-4 w-4 text-volt" />
             <span>Register New Member (+1 Month Pass)</span>
-            <CommandShortcut>⌘N</CommandShortcut>
           </CommandItem>
           <CommandItem
             onSelect={() => {
@@ -155,7 +152,6 @@ export function CommandMenu({
             >
               <Download className="h-4 w-4" />
               <span>Export Management Report CSV</span>
-              <CommandShortcut>⌘E</CommandShortcut>
             </CommandItem>
           )}
         </CommandGroup>
@@ -164,13 +160,13 @@ export function CommandMenu({
 
         <CommandGroup heading="Workspace Navigation">
           {[
-            { id: 'overview', label: 'Dashboard', icon: LayoutDashboard, kbd: 'G D' },
-            { id: 'checkin', label: 'Member Check-In', icon: ScanLine, kbd: 'G C' },
-            { id: 'directory', label: 'Members', icon: Users, kbd: 'G M' },
-            { id: 'walkins', label: 'Walk-Ins', icon: UserCheck, kbd: 'G I' },
-            { id: 'workouts', label: 'Workouts & Exercises', icon: Dumbbell, kbd: 'G W' },
-            { id: 'radar', label: 'Expiring Soon', icon: Bell, kbd: 'G R' },
-            ...(isAdmin ? [{ id: 'team', label: 'Staff & Operator Accounts', icon: Shield, kbd: 'G S' }] : []),
+            { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+            { id: 'checkin', label: 'Member Check-In', icon: ScanLine },
+            { id: 'directory', label: 'Members', icon: Users },
+            { id: 'walkins', label: 'Walk-Ins', icon: UserCheck },
+            { id: 'workouts', label: 'Workouts & Exercises', icon: Dumbbell },
+            { id: 'radar', label: 'Expiring Soon', icon: Bell },
+            ...(isAdmin ? [{ id: 'team', label: 'Staff & Operator Accounts', icon: Shield }] : []),
           ].map((nav) => {
             const Icon = nav.icon
             return (
@@ -183,7 +179,6 @@ export function CommandMenu({
               >
                 <Icon className="h-4 w-4 text-muted-foreground" />
                 <span>{nav.label}</span>
-                <CommandShortcut>{nav.kbd}</CommandShortcut>
               </CommandItem>
             )
           })}

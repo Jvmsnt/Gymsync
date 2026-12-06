@@ -163,9 +163,18 @@
     display: none !important;
   }
   body,
-  html {
+  html,
+  #root,
+  #root > div,
+  section,
+  main {
+    height: auto !important;
+    overflow: visible !important;
     background: #ffffff !important;
     color: #09090b !important;
+  }
+  body,
+  html {
     font-size: 13px !important;
   }
   #printable-workout-slip {

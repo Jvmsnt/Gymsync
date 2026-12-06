@@ -37,12 +37,15 @@ export function OverviewBento({
   const urgentQueue = useMemo(() => {
     const q = scanQuery.trim().toLowerCase()
     if (q) {
+      const cleanId = q.replace(/^#/, '')
       return members
         .filter(
           (m) =>
             m.fullName.toLowerCase().includes(q) ||
             m.username.toLowerCase().includes(q) ||
-            String(m.userId).includes(q.replace('#', ''))
+            String(m.userId).includes(cleanId) ||
+            String(m.userId).padStart(3, '0').includes(cleanId) ||
+            String(m.userId).padStart(4, '0').includes(cleanId)
         )
         .slice(0, 6)
     }
@@ -74,7 +77,16 @@ export function OverviewBento({
 
   const memberRates = report?.memberRateCounts || { regular: 0, student: 0, senior: 0, pwd: 0 }
   const walkInRates = report?.walkInRateCounts || { regular: 0, student: 0, senior: 0, pwd: 0 }
-  const floorReservations = (activeReservations || []).slice(0, 6)
+  const floorReservations = useMemo(() => {
+    const d = new Date()
+    const nowMin = d.getHours() * 60 + d.getMinutes()
+    const list = [...(activeReservations || [])]
+    const live = list.filter((sr) => sr.startMinute <= nowMin && sr.endMinute > nowMin)
+    const upcoming = list
+      .filter((sr) => sr.startMinute > nowMin)
+      .sort((a, b) => a.startMinute - b.startMinute)
+    return [...live, ...upcoming].slice(0, 6)
+  }, [activeReservations])
   const topExercises = (report?.topExercises || []).slice(0, 5)
 
   return (

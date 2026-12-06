@@ -96,6 +96,7 @@ function BrandMark({ className = 'h-8 w-8' }) {
 export default function App() {
   const [dark, setDark] = useState(true)
   const [user, setUser] = useState(null)
+  const [authChecked, setAuthChecked] = useState(false)
   const [health, setHealth] = useState({ jdbcConnected: false, isMySql: false, dbLabel: 'Memory DB' })
   const [activeTab, setActiveTab] = useState('overview')
 
@@ -122,6 +123,12 @@ export default function App() {
 
   useEffect(() => {
     api('/api/health').then(setHealth).catch(() => {})
+    api('/api/me')
+      .then((res) => {
+        if (res?.user) setUser(res.user)
+      })
+      .catch(() => {})
+      .finally(() => setAuthChecked(true))
   }, [])
 
   const loadWorkspaceData = async () => {
@@ -150,8 +157,10 @@ export default function App() {
       setStationOccupancy(cRes.stationOccupancy || [])
       setReport(rRes)
       setDrawerMember((prev) => (prev ? list.find((m) => m.userId === prev.userId) || null : null))
+      return list
     } catch (e) {
       toast.error(e.message)
+      return null
     }
   }
 
@@ -162,13 +171,14 @@ export default function App() {
   const renewMember = async (m) => {
     try {
       const res = await api(`/api/members/${m.userId}/renew`, { method: 'POST' })
-      await loadWorkspaceData()
-      toast.success(`Renewed ${m.fullName}`, {
+      const freshMembers = await loadWorkspaceData()
+      const fresh = freshMembers?.find((x) => x.userId === m.userId) || m
+      toast.success(`Renewed ${fresh.fullName}`, {
         description: `1-month pass active through ${res.endDate}`,
         action: {
           label: 'Inspect Pass',
           onClick: () => {
-            setDrawerMember(m)
+            setDrawerMember(fresh)
             setDrawerOpen(true)
           },
         },
@@ -191,6 +201,9 @@ export default function App() {
   }
 
   if (!user) {
+    if (!authChecked) {
+      return <div className="min-h-screen bg-background" />
+    }
     return (
       <TooltipProvider>
         <Toaster position="bottom-right" theme={dark ? 'dark' : 'light'} />
@@ -397,6 +410,7 @@ export default function App() {
                   icon: <UserPlus className="h-3.5 w-3.5" />,
                   onClick: () => {
                     setEditingMember(null)
+                    setPrefillMember(null)
                     setMemberModalOpen(true)
                   },
                 },
@@ -414,7 +428,14 @@ export default function App() {
                   label: 'Sign Out',
                   icon: <LogOut className="h-3.5 w-3.5" />,
                   danger: true,
-                  onClick: () => setUser(null),
+                  onClick: async () => {
+                    try {
+                      await api('/api/logout', { method: 'POST' })
+                    } catch {
+                      // Ignore sign-out errors and clear local session state
+                    }
+                    setUser(null)
+                  },
                 },
               ]}
             />
@@ -569,7 +590,17 @@ export default function App() {
 
                     {activeTab === 'workouts' && <WorkoutsHubView isAdmin={isAdmin} members={members} />}
                     {activeTab === 'radar' && <ExpiryAlertsView onRenewMember={renewMember} members={members} />}
-                    {activeTab === 'team' && isAdmin && <StaffAccountsView currentUser={user} />}
+                    {activeTab === 'team' && isAdmin && (
+                      <StaffAccountsView
+                        currentUser={user}
+                        onCurrentUserUpdated={(updated) => {
+                          setUser(updated)
+                          if ((updated.role || '').toLowerCase() !== 'admin') {
+                            setActiveTab('overview')
+                          }
+                        }}
+                      />
+                    )}
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -646,10 +677,12 @@ export default function App() {
           prefillMember={prefillMember}
           onClose={() => {
             setMemberModalOpen(false)
+            setEditingMember(null)
             setPrefillMember(null)
           }}
           onSaved={() => {
             setMemberModalOpen(false)
+            setEditingMember(null)
             setPrefillMember(null)
             loadWorkspaceData()
           }}
@@ -944,7 +977,11 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
         m.fullName.toLowerCase().includes(q) ||
         m.username.toLowerCase().includes(q) ||
         (m.contactNo || '').toLowerCase().includes(q) ||
-        (m.fitnessLevel || '').toLowerCase().includes(q)
+        (m.fitnessLevel || '').toLowerCase().includes(q) ||
+        String(m.userId) === q ||
+        `#${m.userId}` === q ||
+        `#${String(m.userId).padStart(3, '0')}`.includes(q) ||
+        `#${String(m.userId).padStart(4, '0')}`.includes(q)
       )
     })
   }, [members, search, filter])
@@ -1537,7 +1574,7 @@ function WorkoutCoachView({ members }) {
                   const fullEx = exercises.find((e) => e.name.toLowerCase() === item.exerciseName.toLowerCase()) || null
                   const defaultFirst = !selectedEx && idx === 0
                   const isRowSelected = (selectedEx && fullEx && selectedEx.exerciseId === fullEx.exerciseId) || defaultFirst
-                  const isMach = (item.equipment || '').toLowerCase().includes('machine')
+                  const isMach = item.isMachine ?? (item.equipment || '').toLowerCase().includes('machine')
                   return (
                     <TableRow
                       key={idx}
@@ -1555,7 +1592,7 @@ function WorkoutCoachView({ members }) {
                       </TableCell>
                       <TableCell>
                         <div className="text-xs leading-snug">
-                          <span className="font-semibold text-[#D4FF3F]">{item.primaryMuscles || fullEx?.primaryMuscles || item.muscleGroup}</span>
+                          <span className="font-semibold text-volt">{item.primaryMuscles || fullEx?.primaryMuscles || item.muscleGroup}</span>
                           {(item.secondaryMuscles || fullEx?.secondaryMuscles) && (
                             <p className="text-[#38BDF8] mt-0.5">+ {item.secondaryMuscles || fullEx?.secondaryMuscles}</p>
                           )}
@@ -1866,7 +1903,7 @@ function ExerciseLibraryView() {
   }, [])
 
   const filtered = exercises.filter((ex) => {
-    const isMach = (ex.equipment || '').toLowerCase().includes('machine')
+    const isMach = ex.isMachine ?? (ex.equipment || '').toLowerCase().includes('machine')
     if (isMach && !showMachines) return false
     if (!isMach && !showFree) return false
     return true
@@ -1938,7 +1975,7 @@ function ExerciseLibraryView() {
             <TableBody>
               {filtered.map((ex) => {
                 const isSelected = selected?.exerciseId === ex.exerciseId
-                const isMach = (ex.equipment || '').toLowerCase().includes('machine')
+                const isMach = ex.isMachine ?? (ex.equipment || '').toLowerCase().includes('machine')
                 return (
                   <TableRow
                     key={ex.exerciseId}
@@ -1954,7 +1991,7 @@ function ExerciseLibraryView() {
                     <TableCell className={cn('font-semibold text-sm', isSelected && 'text-volt')}>{ex.name}</TableCell>
                     <TableCell>
                       <div className="text-xs leading-snug">
-                        <span className="font-semibold text-[#D4FF3F]">{ex.primaryMuscles || ex.muscleGroup}</span>
+                        <span className="font-semibold text-volt">{ex.primaryMuscles || ex.muscleGroup}</span>
                         {ex.secondaryMuscles && (
                           <p className="text-[#38BDF8] mt-0.5">+ {ex.secondaryMuscles}</p>
                         )}
@@ -2170,7 +2207,7 @@ function ExpiryAlertsView({ members, onRenewMember }) {
   )
 }
 
-function StaffAccountsView({ currentUser }) {
+function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
   const EMPTY_FORM = { username: '', password: '', role: 'Staff', firstName: '', lastName: '', contactNo: '09' }
   const [users, setUsers] = useState([])
   const [open, setOpen] = useState(false)
@@ -2214,8 +2251,11 @@ function StaffAccountsView({ currentUser }) {
     e.preventDefault()
     try {
       if (editingUser) {
-        await api(`/api/staff/${editingUser.userId}`, { method: 'PUT', body: JSON.stringify(form) })
+        const res = await api(`/api/staff/${editingUser.userId}`, { method: 'PUT', body: JSON.stringify(form) })
         toast.success(`Updated operator @${form.username}`)
+        if (editingUser.userId === currentUser.userId && res?.user) {
+          onCurrentUserUpdated?.(res.user)
+        }
       } else {
         await api('/api/staff', { method: 'POST', body: JSON.stringify(form) })
         toast.success(`Created operator account @${form.username}`)

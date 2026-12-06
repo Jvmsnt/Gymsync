@@ -42,19 +42,27 @@ export function MemberCheckInView({
   const [query, setQuery] = useState('')
   const [splitDay, setSplitDay] = useState('Auto')
   const [checkingIn, setCheckingIn] = useState(false)
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const tickTimer = setInterval(() => setNow(new Date()), 30000)
+    const syncTimer = setInterval(() => {
+      onRefresh?.()
+    }, 60000)
+    return () => {
+      clearInterval(tickTimer)
+      clearInterval(syncTimer)
+    }
+  }, [onRefresh])
 
   const todayIso = useMemo(() => {
-    const d = new Date()
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
+    const y = now.getFullYear()
+    const m = String(now.getMonth() + 1).padStart(2, '0')
+    const day = String(now.getDate()).padStart(2, '0')
     return `${y}-${m}-${day}`
-  }, [])
+  }, [now])
 
-  const nowMin = useMemo(() => {
-    const d = new Date()
-    return d.getHours() * 60 + d.getMinutes()
-  }, [checkIns, stationOccupancy])
+  const nowMin = now.getHours() * 60 + now.getMinutes()
 
   const todaysActive = useMemo(
     () => (checkIns || []).filter((c) => c.visitDate === todayIso && c.checkedIn),
@@ -130,6 +138,10 @@ export function MemberCheckInView({
       toast.success(`Checked out ${ci.memberName}`, {
         description: 'Reserved stations released for incoming members.',
       })
+      if (ci.checkinId === selectedCheckInId) {
+        const nextActive = todaysActive.find((x) => x.checkinId !== ci.checkinId)
+        onSelectCheckInId?.(nextActive ? nextActive.checkinId : null)
+      }
       await onRefresh()
     } catch (err) {
       toast.error(err.message)
@@ -311,7 +323,7 @@ export function MemberCheckInView({
                         <p className="text-base font-bold text-foreground">{sr.exerciseName}</p>
                         <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
                           <span>
-                            <strong className="text-[#D4FF3F]">Primary:</strong>{' '}
+                            <strong className="text-volt">Primary:</strong>{' '}
                             <span className="text-foreground">{sr.primaryMuscles || sr.muscleGroup}</span>
                           </span>
                           {sr.secondaryMuscles && (

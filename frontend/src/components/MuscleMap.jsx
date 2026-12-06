@@ -48,10 +48,10 @@ export function MusclePreviewCard({ exercise }) {
   const isMachine = exercise.isMachine ?? (exercise.equipment || '').toLowerCase().includes('machine')
   const hl = computeMuscleHighlights(exercise)
 
-  const primaryFill = '#D4FF3F'
+  const primaryFill = 'var(--volt)'
   const secondaryFill = '#38BDF8'
-  const baseFill = '#22262E'
-  const baseStroke = '#363C47'
+  const baseFill = 'var(--surface-3)'
+  const baseStroke = 'var(--border)'
 
   const fillFor = (state) =>
     state === 'primary' ? primaryFill : state === 'secondary' ? secondaryFill : baseFill
@@ -80,7 +80,7 @@ export function MusclePreviewCard({ exercise }) {
         {/* Explicit Primary vs Secondary Legend */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3.5 py-2 text-xs font-semibold">
           <span className="inline-flex items-center gap-2 text-foreground">
-            <span className="h-3 w-3 rounded-sm bg-[#D4FF3F] shrink-0" />
+            <span className="h-3 w-3 rounded-sm bg-volt shrink-0" />
             Primary Muscle
           </span>
           <span className="inline-flex items-center gap-2 text-foreground">
@@ -156,7 +156,7 @@ export function MusclePreviewCard({ exercise }) {
         {/* Specific Primary & Secondary Muscles Readout */}
         <div className="space-y-3 rounded-xl border border-border bg-surface-2 p-4">
           <div>
-            <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#D4FF3F]">
+            <span className="text-xs font-semibold uppercase tracking-[0.08em] text-volt">
               Primary Target Muscles
             </span>
             <p className="font-semibold text-sm mt-1 text-foreground">{primaryLabel}</p>

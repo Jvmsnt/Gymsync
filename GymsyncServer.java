@@ -7,11 +7,13 @@ import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -82,7 +84,10 @@ public final class GymsyncServer {
         return false;
     }
 
+    private static final String SESSION_COOKIE_NAME = "gymsync_session";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private final gymsyncapp.DataRepository repo;
+    private final Map<String, Integer> activeSessions = new ConcurrentHashMap<>();
 
     public GymsyncServer() {
         this.repo = new gymsyncapp.DataRepository();
@@ -485,14 +490,43 @@ public final class GymsyncServer {
                     sendError(ex, 403, "Desk Management Access Only. Please sign in with an Admin or Staff account.");
                     return;
                 }
+                String prevToken = extractSessionToken(ex);
+                if (prevToken != null) {
+                    activeSessions.remove(prevToken);
+                }
+                String sessionToken = generateSessionToken();
+                activeSessions.put(sessionToken, auth.userId);
+                setSessionCookie(ex, sessionToken);
                 sendJson(ex, 200, obj("user", userJson(auth)));
+                return;
+            }
+
+            if ("POST".equals(method) && "/api/logout".equals(path)) {
+                String token = extractSessionToken(ex);
+                if (token != null) {
+                    activeSessions.remove(token);
+                }
+                clearSessionCookie(ex);
+                sendJson(ex, 200, obj("ok", true));
+                return;
+            }
+
+            gymsyncapp.User sessionUser = resolveSessionUser(ex);
+            if (sessionUser == null) {
+                sendError(ex, 401, "Authentication required. Please sign in.");
+                return;
+            }
+            boolean isAdmin = "Admin".equalsIgnoreCase(sessionUser.role);
+
+            if ("GET".equals(method) && "/api/me".equals(path)) {
+                sendJson(ex, 200, obj("user", userJson(sessionUser)));
                 return;
             }
 
             if ("/api/members".equals(path)) {
                 if ("GET".equals(method)) {
                     LocalDate today = LocalDate.now();
-                    List<String> items = new ArrayList<>();
+                    List<RawJson> items = new ArrayList<>();
                     for (gymsyncapp.User m : repo.getMembers()) {
                         items.add(memberDetailJson(m, today));
                     }
@@ -531,7 +565,7 @@ public final class GymsyncServer {
                     if (target == null) { sendError(ex, 404, "Member not found."); return; }
                     LocalDate today = LocalDate.now();
                     List<gymsyncapp.Membership> history = repo.getMembershipsByUser(id);
-                    List<String> items = new ArrayList<>();
+                    List<RawJson> items = new ArrayList<>();
                     for (int i = 0; i < history.size(); i++) {
                         gymsyncapp.Membership ms = history.get(i);
                         items.add(obj(
@@ -583,6 +617,10 @@ public final class GymsyncServer {
                     return;
                 }
                 if ("DELETE".equals(method)) {
+                    if (!isAdmin) {
+                        sendError(ex, 403, "Administrator access required.");
+                        return;
+                    }
                     repo.deleteUser(id);
                     sendJson(ex, 200, obj("deleted", true));
                     return;
@@ -592,7 +630,7 @@ public final class GymsyncServer {
             if ("/api/walkins".equals(path)) {
                 if ("GET".equals(method)) {
                     LocalDate today = LocalDate.now();
-                    List<String> items = new ArrayList<>();
+                    List<RawJson> items = new ArrayList<>();
                     int todayCount = 0;
                     int insideCount = 0;
                     double todayRevenue = 0.0;
@@ -701,6 +739,10 @@ public final class GymsyncServer {
                 gymsyncapp.WalkInVisit existing = repo.getWalkInById(id);
                 if (existing == null) { sendError(ex, 404, "Walk-in guest not found."); return; }
                 if ("DELETE".equals(method)) {
+                    if (!isAdmin) {
+                        sendError(ex, 403, "Administrator access required.");
+                        return;
+                    }
                     repo.deleteWalkIn(id);
                     sendJson(ex, 200, obj("deleted", true));
                     return;
@@ -711,11 +753,11 @@ public final class GymsyncServer {
                 if ("GET".equals(method)) {
                     LocalDate today = LocalDate.now();
                     int nowMin = LocalTime.now().getHour() * 60 + LocalTime.now().getMinute();
-                    List<String> checkInArr = new ArrayList<>();
+                    List<RawJson> checkInArr = new ArrayList<>();
                     int activeFloorCount = 0;
                     int todayMemberCheckIns = 0;
                     int completedTodayCount = 0;
-                    List<String> activeResArr = new ArrayList<>();
+                    List<RawJson> activeResArr = new ArrayList<>();
                     List<gymsyncapp.StationReservation> floorResList = new ArrayList<>();
                     for (gymsyncapp.MemberCheckIn ci : repo.getMemberCheckIns()) {
                         checkInArr.add(checkInJson(ci));
@@ -783,7 +825,7 @@ public final class GymsyncServer {
 
             if ("GET".equals(method) && "/api/alerts".equals(path)) {
                 LocalDate today = LocalDate.now();
-                List<String> items = new ArrayList<>();
+                List<RawJson> items = new ArrayList<>();
                 for (gymsyncapp.User m : repo.getMembers()) {
                     gymsyncapp.Membership latest = repo.getLatestMembership(m.userId);
                     String status = latest != null ? latest.getComputedStatus(today) : "Expired";
@@ -817,8 +859,12 @@ public final class GymsyncServer {
             }
 
             if ("/api/staff".equals(path)) {
+                if (!isAdmin) {
+                    sendError(ex, 403, "Administrator access required.");
+                    return;
+                }
                 if ("GET".equals(method)) {
-                    List<String> items = new ArrayList<>();
+                    List<RawJson> items = new ArrayList<>();
                     for (gymsyncapp.User u : repo.getAllUsers()) {
                         if ("Member".equalsIgnoreCase(u.role)) continue;
                         items.add(userJson(u));
@@ -839,6 +885,10 @@ public final class GymsyncServer {
             }
 
             if (path.startsWith("/api/staff/")) {
+                if (!isAdmin) {
+                    sendError(ex, 403, "Administrator access required.");
+                    return;
+                }
                 int id = parsePositiveInt(path.substring("/api/staff/".length()), "user ID");
                 gymsyncapp.User target = findUser(id);
                 if (target == null || "Member".equalsIgnoreCase(target.role)) {
@@ -860,11 +910,16 @@ public final class GymsyncServer {
                     return;
                 }
                 if ("DELETE".equals(method)) {
+                    if (id == sessionUser.userId) {
+                        sendError(ex, 400, "Cannot delete your own active Admin account.");
+                        return;
+                    }
                     if ("Admin".equalsIgnoreCase(target.role) && countAdmins() <= 1) {
                         sendError(ex, 400, "Cannot delete the last Admin account.");
                         return;
                     }
                     repo.deleteUser(id);
+                    activeSessions.entrySet().removeIf(entry -> entry.getValue() == id);
                     sendJson(ex, 200, obj("deleted", true));
                     return;
                 }
@@ -872,12 +927,16 @@ public final class GymsyncServer {
 
             if ("/api/exercises".equals(path)) {
                 if ("GET".equals(method)) {
-                    List<String> items = new ArrayList<>();
+                    List<RawJson> items = new ArrayList<>();
                     for (gymsyncapp.Exercise x : repo.getAllExercises()) items.add(exerciseJson(x));
                     sendJson(ex, 200, obj("exercises", arr(items)));
                     return;
                 }
                 if ("POST".equals(method)) {
+                    if (!isAdmin) {
+                        sendError(ex, 403, "Administrator access required.");
+                        return;
+                    }
                     Map<String, String> b = parseFlatJson(readBody(ex));
                     gymsyncapp.Exercise x = new gymsyncapp.Exercise();
                     String err = validateAndApplyExercise(x, b, 0, true);
@@ -889,6 +948,10 @@ public final class GymsyncServer {
             }
 
             if (path.startsWith("/api/exercises/")) {
+                if (!isAdmin) {
+                    sendError(ex, 403, "Administrator access required.");
+                    return;
+                }
                 int id = parsePositiveInt(path.substring("/api/exercises/".length()), "exercise ID");
                 if ("PUT".equals(method)) {
                     gymsyncapp.Exercise existing = repo.getAllExercises().stream().filter(i -> i.exerciseId == id).findFirst().orElse(null);
@@ -902,6 +965,10 @@ public final class GymsyncServer {
                     return;
                 }
                 if ("DELETE".equals(method)) {
+                    if (repo.getExerciseById(id) == null) {
+                        sendError(ex, 404, "Exercise not found.");
+                        return;
+                    }
                     if (repo.isExerciseUsedInPlans(id)) {
                         sendError(ex, 400, "Cannot delete exercise because it is used in one or more workout plans.");
                         return;
@@ -913,11 +980,12 @@ public final class GymsyncServer {
             }
 
             if ("GET".equals(method) && "/api/workout-plans".equals(path)) {
-                int userId = 0;
                 String rawUid = extractQueryParam(query, "userId");
-                if (!rawUid.isEmpty()) userId = parsePositiveInt(rawUid, "userId");
-                List<String> items = new ArrayList<>();
-                for (gymsyncapp.WorkoutPlan wp : repo.getWorkoutPlansByUser(userId)) {
+                List<gymsyncapp.WorkoutPlan> plans = rawUid.isEmpty()
+                        ? repo.getAllWorkoutPlans()
+                        : repo.getWorkoutPlansByUser(parsePositiveInt(rawUid, "userId"));
+                List<RawJson> items = new ArrayList<>();
+                for (gymsyncapp.WorkoutPlan wp : plans) {
                     items.add(workoutPlanJson(wp));
                 }
                 sendJson(ex, 200, obj("plans", arr(items)));
@@ -1037,6 +1105,11 @@ public final class GymsyncServer {
 
             if (path.startsWith("/api/workout-plans/") && "DELETE".equals(method)) {
                 int id = parsePositiveInt(path.substring("/api/workout-plans/".length()), "workout plan ID");
+                boolean exists = repo.getAllWorkoutPlans().stream().anyMatch(wp -> wp.workoutPlanId == id);
+                if (!exists) {
+                    sendError(ex, 404, "Workout plan not found.");
+                    return;
+                }
                 repo.deleteWorkoutPlan(id);
                 sendJson(ex, 200, obj("deleted", true));
                 return;
@@ -1045,7 +1118,7 @@ public final class GymsyncServer {
             if ("GET".equals(method) && "/api/reports".equals(path)) {
                 LocalDate today = LocalDate.now();
                 int activeCount = 0, expiredCount = 0, expiring7Count = 0;
-                List<String> expSoon = new ArrayList<>();
+                List<RawJson> expSoon = new ArrayList<>();
                 for (gymsyncapp.User m : repo.getMembers()) {
                     gymsyncapp.Membership latest = repo.getLatestMembership(m.userId);
                     String st = latest != null ? latest.getComputedStatus(today) : "Expired";
@@ -1068,7 +1141,7 @@ public final class GymsyncServer {
                     YearMonth ym = YearMonth.from(m.startDate);
                     monthly.put(ym, monthly.getOrDefault(ym, 0) + 1);
                 }
-                List<String> monthlyArr = new ArrayList<>();
+                List<RawJson> monthlyArr = new ArrayList<>();
                 for (Map.Entry<YearMonth, Integer> e : monthly.entrySet()) {
                     monthlyArr.add(obj("month", e.getKey().toString(), "count", e.getValue()));
                 }
@@ -1127,7 +1200,7 @@ public final class GymsyncServer {
                 }
                 List<Map.Entry<Integer, Integer>> sortedUsage = new ArrayList<>(exerciseUsage.entrySet());
                 sortedUsage.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
-                List<String> topExArr = new ArrayList<>();
+                List<RawJson> topExArr = new ArrayList<>();
                 for (int i = 0; i < Math.min(6, sortedUsage.size()); i++) {
                     int eid = sortedUsage.get(i).getKey();
                     gymsyncapp.Exercise exObj = repo.getExerciseById(eid);
@@ -1169,6 +1242,10 @@ public final class GymsyncServer {
             }
 
             if ("GET".equals(method) && "/api/reports/csv".equals(path)) {
+                if (!isAdmin) {
+                    sendError(ex, 403, "Administrator access required.");
+                    return;
+                }
                 String csv = buildReportsCsv();
                 byte[] bytes = csv.getBytes(StandardCharsets.UTF_8);
                 ex.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
@@ -1257,6 +1334,56 @@ public final class GymsyncServer {
         if (name.endsWith(".woff2")) return "font/woff2";
         if (name.endsWith(".woff")) return "font/woff";
         return "application/octet-stream";
+    }
+
+    private static String generateSessionToken() {
+        byte[] bytes = new byte[32];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String extractSessionToken(HttpExchange ex) {
+        String auth = ex.getRequestHeaders().getFirst("Authorization");
+        if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            String bearer = auth.substring(7).trim();
+            if (!bearer.isEmpty()) return bearer;
+        }
+        List<String> cookieHeaders = ex.getRequestHeaders().get("Cookie");
+        if (cookieHeaders == null) return null;
+        for (String header : cookieHeaders) {
+            if (header == null || header.isEmpty()) continue;
+            for (String part : header.split(";")) {
+                int eq = part.indexOf('=');
+                if (eq > 0 && SESSION_COOKIE_NAME.equals(part.substring(0, eq).trim())) {
+                    String val = part.substring(eq + 1).trim();
+                    if (!val.isEmpty()) return val;
+                }
+            }
+        }
+        return null;
+    }
+
+    private gymsyncapp.User resolveSessionUser(HttpExchange ex) {
+        String token = extractSessionToken(ex);
+        if (token == null) return null;
+        Integer userId = activeSessions.get(token);
+        if (userId == null) return null;
+        gymsyncapp.User u = findUser(userId);
+        if (u == null || (!"Admin".equalsIgnoreCase(u.role) && !"Staff".equalsIgnoreCase(u.role))) {
+            activeSessions.remove(token);
+            return null;
+        }
+        return u;
+    }
+
+    private static void setSessionCookie(HttpExchange ex, String token) {
+        ex.getResponseHeaders().add("Set-Cookie",
+                SESSION_COOKIE_NAME + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
+    }
+
+    private static void clearSessionCookie(HttpExchange ex) {
+        ex.getResponseHeaders().add("Set-Cookie",
+                SESSION_COOKIE_NAME + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
     }
 
     private gymsyncapp.User findUser(int id) {
@@ -1580,16 +1707,15 @@ public final class GymsyncServer {
         return u;
     }
 
-    private String memberDetailJson(gymsyncapp.User m, LocalDate today) {
+    private RawJson memberDetailJson(gymsyncapp.User m, LocalDate today) {
         gymsyncapp.Membership latest = repo.getLatestMembership(m.userId);
         String status = latest != null ? latest.getComputedStatus(today) : "Expired";
         long days = latest != null ? latest.getDaysRemaining(today) : -999;
         String bal = latest != null ? (days >= 0 ? days + "d left" : Math.abs(days) + "d overdue") : "None";
         LocalDate[] nextR = gymsyncapp.BusinessRules.calculateRenewalDates(latest != null ? latest.endDate : null, today);
         String rateType = (m.discountType != null && !m.discountType.isEmpty()) ? m.discountType : "Regular";
-        double monthlyFee = (latest != null && latest.feePaid > 0)
-                ? latest.feePaid
-                : gymsyncapp.BusinessRules.monthlyFeeForRate(rateType);
+        double monthlyFee = gymsyncapp.BusinessRules.monthlyFeeForRate(rateType);
+        double lastPaidFee = (latest != null && latest.feePaid > 0) ? latest.feePaid : monthlyFee;
         return obj(
                 "userId", m.userId,
                 "username", m.username,
@@ -1608,6 +1734,7 @@ public final class GymsyncServer {
                 "discountType", rateType,
                 "discountIdNo", m.discountIdNo != null ? m.discountIdNo : "",
                 "monthlyFee", monthlyFee,
+                "lastPaidFee", lastPaidFee,
                 "startDate", latest != null ? latest.startDate.toString() : "N/A",
                 "endDate", latest != null ? latest.endDate.toString() : "N/A",
                 "status", status,
@@ -1618,7 +1745,7 @@ public final class GymsyncServer {
         );
     }
 
-    private String userJson(gymsyncapp.User u) {
+    private RawJson userJson(gymsyncapp.User u) {
         return obj(
                 "userId", u.userId,
                 "username", u.username,
@@ -1630,7 +1757,7 @@ public final class GymsyncServer {
         );
     }
 
-    private String exerciseJson(gymsyncapp.Exercise x) {
+    private RawJson exerciseJson(gymsyncapp.Exercise x) {
         return obj(
                 "exerciseId", x.exerciseId,
                 "name", x.name,
@@ -1644,8 +1771,8 @@ public final class GymsyncServer {
         );
     }
 
-    private String workoutPlanJson(gymsyncapp.WorkoutPlan wp) {
-        List<String> exArr = new ArrayList<>();
+    private RawJson workoutPlanJson(gymsyncapp.WorkoutPlan wp) {
+        List<RawJson> exArr = new ArrayList<>();
         for (gymsyncapp.WorkoutPlanExercise item : wp.exercises) {
             gymsyncapp.Exercise exObj = repo.getExerciseById(item.exerciseId);
             exArr.add(obj(
@@ -1671,7 +1798,7 @@ public final class GymsyncServer {
         );
     }
 
-    private String stationReservationJson(gymsyncapp.StationReservation sr) {
+    private RawJson stationReservationJson(gymsyncapp.StationReservation sr) {
         return obj(
                 "reservationId", sr.reservationId,
                 "checkinId", sr.checkinId,
@@ -1694,8 +1821,8 @@ public final class GymsyncServer {
         );
     }
 
-    private String checkInJson(gymsyncapp.MemberCheckIn ci) {
-        List<String> resArr = new ArrayList<>();
+    private RawJson checkInJson(gymsyncapp.MemberCheckIn ci) {
+        List<RawJson> resArr = new ArrayList<>();
         for (gymsyncapp.StationReservation sr : ci.reservations) {
             resArr.add(stationReservationJson(sr));
         }
@@ -1714,7 +1841,7 @@ public final class GymsyncServer {
         );
     }
 
-    private String walkInJson(gymsyncapp.WalkInVisit w) {
+    private RawJson walkInJson(gymsyncapp.WalkInVisit w) {
         return obj(
                 "walkinId", w.walkinId,
                 "fullName", w.fullName != null ? w.fullName : "",
@@ -1732,7 +1859,7 @@ public final class GymsyncServer {
         );
     }
 
-    private List<String> buildStationOccupancyList(List<gymsyncapp.StationReservation> floorResList, int nowMin) {
+    private List<RawJson> buildStationOccupancyList(List<gymsyncapp.StationReservation> floorResList, int nowMin) {
         Map<String, Boolean> stationMachineMap = new LinkedHashMap<>();
         for (gymsyncapp.Exercise exItem : repo.getAllExercises()) {
             String eq = exItem.equipment != null ? exItem.equipment.trim() : "";
@@ -1787,7 +1914,7 @@ public final class GymsyncServer {
         }
         snapshots.sort(Comparator.comparingInt((StationSnapshot s) -> s.priority).thenComparing(s -> s.stationName));
 
-        List<String> out = new ArrayList<>(snapshots.size());
+        List<RawJson> out = new ArrayList<>(snapshots.size());
         for (StationSnapshot s : snapshots) {
             out.add(obj(
                     "stationName", s.stationName,
@@ -1830,6 +1957,12 @@ public final class GymsyncServer {
 
     private static String csvCell(String val) {
         String s = val != null ? val : "";
+        if (!s.isEmpty()) {
+            char first = s.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                s = "'" + s;
+            }
+        }
         return "\"" + s.replace("\"", "\"\"") + "\"";
     }
 
@@ -2071,36 +2204,70 @@ public final class GymsyncServer {
         }
     }
 
-    private static String obj(Object... kv) {
+    private static final class RawJson {
+        final String json;
+
+        RawJson(String json) {
+            this.json = json;
+        }
+
+        @Override
+        public String toString() {
+            return json;
+        }
+    }
+
+    private static RawJson obj(Object... kv) {
         StringBuilder sb = new StringBuilder("{");
         for (int i = 0; i + 1 < kv.length; i += 2) {
             if (i > 0) sb.append(',');
             sb.append('"').append(esc(String.valueOf(kv[i]))).append("\":");
             Object v = kv[i + 1];
             if (v == null) sb.append("null");
-            else if (v instanceof Boolean || v instanceof Number) sb.append(v);
-            else {
-                String sv = String.valueOf(v);
-                if ((sv.startsWith("{") && sv.endsWith("}")) || (sv.startsWith("[") && sv.endsWith("]"))) {
-                    sb.append(sv);
-                } else {
-                    sb.append('"').append(esc(sv)).append('"');
-                }
-            }
+            else if (v instanceof Boolean || v instanceof Number || v instanceof RawJson) sb.append(v);
+            else sb.append('"').append(esc(String.valueOf(v))).append('"');
         }
-        return sb.append('}').toString();
+        return new RawJson(sb.append('}').toString());
     }
 
-    private static String arr(List<String> items) {
-        return "[" + String.join(",", items) + "]";
+    private static RawJson arr(List<RawJson> items) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(items.get(i).json);
+        }
+        return new RawJson(sb.append(']').toString());
     }
 
     private static String esc(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
+        StringBuilder sb = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\': sb.append("\\\\"); break;
+                case '"': sb.append("\\\""); break;
+                case '\b': sb.append("\\b"); break;
+                case '\f': sb.append("\\f"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        return sb.toString();
     }
 
     private static void sendError(HttpExchange ex, int status, String msg) throws IOException {
         sendJson(ex, status, obj("error", msg));
+    }
+
+    private static void sendJson(HttpExchange ex, int status, RawJson payload) throws IOException {
+        sendJson(ex, status, payload != null ? payload.json : "{}");
     }
 
     private static void sendJson(HttpExchange ex, int status, String json) throws IOException {

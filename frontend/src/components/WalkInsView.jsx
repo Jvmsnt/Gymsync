@@ -38,6 +38,8 @@ async function postJson(path, body) {
 
 export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMonthly }) {
   const [fullName, setFullName] = useState('')
+  const [contactNo, setContactNo] = useState('')
+  const [notes, setNotes] = useState('')
   const [rateType, setRateType] = useState('Regular')
   const [discountIdNo, setDiscountIdNo] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -48,13 +50,8 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
 
   const selectedRate = WALKIN_RATES.find((r) => r.id === rateType) || WALKIN_RATES[0]
 
-  const todayIso = useMemo(() => {
-    const d = new Date()
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${y}-${m}-${day}`
-  }, [])
+  const d = new Date()
+  const todayIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -64,6 +61,8 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
       if (!q) return true
       return (
         (w.fullName || '').toLowerCase().includes(q) ||
+        (w.contactNo || '').toLowerCase().includes(q) ||
+        (w.notes || '').toLowerCase().includes(q) ||
         (w.discountType || '').toLowerCase().includes(q) ||
         (w.discountIdNo || '').toLowerCase().includes(q)
       )
@@ -82,6 +81,8 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
     try {
       const res = await postJson('/api/walkins', {
         fullName: fullName.trim(),
+        contactNo: contactNo.trim(),
+        notes: notes.trim(),
         discountType: selectedRate.id,
         discountIdNo: selectedRate.needsId ? discountIdNo.trim() : '',
         feePaid: String(selectedRate.fee),
@@ -90,6 +91,8 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
         description: `Day pass ₱${Number(res.walkIn.feePaid).toFixed(0)} logged at ${res.walkIn.timeIn}`,
       })
       setFullName('')
+      setContactNo('')
+      setNotes('')
       setDiscountIdNo('')
       setRateType('Regular')
       await onRefresh()
@@ -250,6 +253,33 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
                 <UserPlus className="h-4 w-4" />
                 {submitting ? 'Checking In...' : `Check In · ₱${selectedRate.fee}`}
               </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+            <div className="md:col-span-5 space-y-1.5">
+              <Label htmlFor="walkin-contact" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Contact No. (optional)
+              </Label>
+              <Input
+                id="walkin-contact"
+                placeholder="e.g., 0917-555-0100"
+                value={contactNo}
+                onChange={(e) => setContactNo(e.target.value)}
+                className="h-10 text-sm bg-surface-2 border-input"
+              />
+            </div>
+            <div className="md:col-span-7 space-y-1.5">
+              <Label htmlFor="walkin-notes" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Visit Notes (optional)
+              </Label>
+              <Input
+                id="walkin-notes"
+                placeholder="e.g., Day pass trial, interested in monthly plan"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="h-10 text-sm bg-surface-2 border-input"
+              />
             </div>
           </div>
         </form>

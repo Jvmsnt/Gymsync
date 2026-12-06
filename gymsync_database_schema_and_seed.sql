@@ -149,7 +149,10 @@ CREATE TABLE MemberCheckIn (
     split_day_label  VARCHAR(20)  NOT NULL,
     CONSTRAINT fk_checkin_user
         FOREIGN KEY (user_id) REFERENCES User(user_id)
-        ON DELETE CASCADE
+        ON DELETE CASCADE,
+    CONSTRAINT fk_checkin_plan
+        FOREIGN KEY (workout_plan_id) REFERENCES WorkoutPlan(workout_plan_id)
+        ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 1.8 StationReservation Entity
@@ -172,7 +175,12 @@ CREATE TABLE StationReservation (
         ON DELETE CASCADE,
     CONSTRAINT fk_res_user
         FOREIGN KEY (user_id) REFERENCES User(user_id)
-        ON DELETE CASCADE
+        ON DELETE CASCADE,
+    CONSTRAINT fk_res_exercise
+        FOREIGN KEY (exercise_id) REFERENCES Exercise(exercise_id)
+        ON DELETE RESTRICT,
+    CONSTRAINT chk_res_minutes
+        CHECK (end_minute >= start_minute)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Indexes for fast (<5 second) Front Desk lookups and reporting
@@ -197,6 +205,9 @@ SELECT
     u.last_name,
     u.contact_no,
     u.fitness_level,
+    u.discount_type,
+    u.discount_id_no,
+    u.fitness_goal,
     u.emergency_contact_name,
     u.emergency_contact_no,
     u.date_registered,

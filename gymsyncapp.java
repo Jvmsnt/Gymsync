@@ -612,13 +612,8 @@ public final class gymsyncapp extends JFrame {
             } catch (SQLException ex) {
                 jdbcAvailable = false;
                 String msg = ex.getMessage();
-                boolean missingDefaultSqliteDriver = !isMySqlUrl()
-                        && "jdbc:sqlite:gymsync.db".equals(JDBC_URL)
-                        && msg != null
-                        && msg.contains("No suitable driver");
-                if (!missingDefaultSqliteDriver) {
-                    System.err.println("[DataRepository] JDBC initialization failed, using in-memory fallback: " + msg);
-                }
+                System.err.println("[DataRepository] Warning: JDBC unavailable (" + (msg != null ? msg : "connection failed")
+                        + "). Running in ephemeral in-memory mode — changes will not persist across restarts.");
             }
         }
 
@@ -1415,6 +1410,17 @@ public final class gymsyncapp extends JFrame {
                         break;
                     }
                 }
+                String fullName = u.getFullName();
+                for (MemberCheckIn ci : memberCheckIns) {
+                    if (ci.userId == u.userId) {
+                        ci.memberName = fullName;
+                        for (StationReservation sr : ci.reservations) {
+                            if (sr.userId == u.userId) {
+                                sr.memberName = fullName;
+                            }
+                        }
+                    }
+                }
             }
             return u;
         }
@@ -1625,6 +1631,20 @@ public final class gymsyncapp extends JFrame {
                         }
                     }
                 }
+                String nextStation = stationLabel(ex.equipment);
+                String nextPrimary = ex.getPrimaryMuscles();
+                String nextSecondary = ex.getSecondaryMuscles();
+                for (MemberCheckIn ci : memberCheckIns) {
+                    for (StationReservation sr : ci.reservations) {
+                        if (sr.exerciseId == ex.exerciseId) {
+                            sr.exerciseName = ex.name;
+                            sr.stationName = nextStation;
+                            sr.muscleGroup = ex.muscleGroup;
+                            sr.primaryMuscles = nextPrimary;
+                            sr.secondaryMuscles = nextSecondary;
+                        }
+                    }
+                }
             }
         }
 
@@ -1751,7 +1771,7 @@ public final class gymsyncapp extends JFrame {
         public List<WalkInVisit> getWalkIns() {
             return walkIns.stream()
                     .sorted(Comparator.comparing((WalkInVisit w) -> w.visitDate, Comparator.nullsLast(Comparator.reverseOrder()))
-                            .thenComparingInt((WalkInVisit w) -> w.walkinId).reversed())
+                            .thenComparing(Comparator.comparingInt((WalkInVisit w) -> w.walkinId).reversed()))
                     .collect(Collectors.toList());
         }
 
@@ -1856,7 +1876,7 @@ public final class gymsyncapp extends JFrame {
         public List<MemberCheckIn> getMemberCheckIns() {
             return memberCheckIns.stream()
                     .sorted(Comparator.comparing((MemberCheckIn c) -> c.visitDate, Comparator.nullsLast(Comparator.reverseOrder()))
-                            .thenComparingInt((MemberCheckIn c) -> c.checkinId).reversed())
+                            .thenComparing(Comparator.comparingInt((MemberCheckIn c) -> c.checkinId).reversed()))
                     .collect(Collectors.toList());
         }
 
@@ -2944,7 +2964,20 @@ public final class gymsyncapp extends JFrame {
                 animTick = (animTick + 1) % 360;
                 repaint();
             });
-            animTimer.start();
+        }
+
+        @Override
+        public void addNotify() {
+            super.addNotify();
+            if (!animTimer.isRunning()) {
+                animTimer.start();
+            }
+        }
+
+        @Override
+        public void removeNotify() {
+            animTimer.stop();
+            super.removeNotify();
         }
 
         public void setExercise(Exercise ex) {
@@ -3598,6 +3631,7 @@ public final class gymsyncapp extends JFrame {
         screens.put("Walk-In Guests", buildWalkInTab(true));
         screens.put("Analytics & Reports", buildReportsTab());
         screens.put("Exercise Library", buildExerciseLibraryTab());
+        screens.put("Workout Coach", buildStaffWorkoutHelperTab());
         screens.put("Staff Accounts", buildAdminUserManagementTab());
         screens.put("Expiry Alerts", buildAlertListTab());
         return buildAppShell("Administrator Console", screens);
@@ -3842,21 +3876,36 @@ public final class gymsyncapp extends JFrame {
         JPanel fieldsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         fieldsRow.setOpaque(false);
         JTextField tfName = createStyledTextField("");
-        tfName.setColumns(16);
+        tfName.setColumns(14);
         tfName.putClientProperty("JTextField.placeholderText", "Guest full name *");
         JTextField tfContact = createStyledTextField("");
-        tfContact.setColumns(12);
+        tfContact.setColumns(10);
         tfContact.putClientProperty("JTextField.placeholderText", "Contact (optional)");
-        JTextField tfFee = createStyledTextField("80");
-        tfFee.setColumns(6);
+        JComboBox<String> cbRate = createStyledComboBox(new String[]{"Regular", "Student", "Senior", "PWD"});
+        JTextField tfDiscountId = createStyledTextField("");
+        tfDiscountId.setColumns(11);
+        tfDiscountId.putClientProperty("JTextField.placeholderText", "Discount ID *");
+        tfDiscountId.setEnabled(false);
+        JTextField tfFee = createStyledTextField("100");
+        tfFee.setColumns(5);
         tfFee.putClientProperty("JTextField.placeholderText", "Fee");
         JTextField tfNotes = createStyledTextField("");
-        tfNotes.setColumns(16);
+        tfNotes.setColumns(12);
         tfNotes.putClientProperty("JTextField.placeholderText", "Notes (optional)");
         JButton btnCheckIn = createPrimaryButton("Check In Guest", VectorIcon.Kind.PLUS);
 
+        cbRate.addActionListener(ev -> {
+            String rate = (String) cbRate.getSelectedItem();
+            boolean needsId = BusinessRules.requiresDiscountId(rate);
+            tfDiscountId.setEnabled(needsId);
+            if (!needsId) tfDiscountId.setText("");
+            tfFee.setText(String.valueOf((int) BusinessRules.walkInFeeForRate(rate)));
+        });
+
         fieldsRow.add(tfName);
         fieldsRow.add(tfContact);
+        fieldsRow.add(cbRate);
+        fieldsRow.add(tfDiscountId);
         fieldsRow.add(new JLabel("Fee (PHP):"));
         fieldsRow.add(tfFee);
         fieldsRow.add(tfNotes);
@@ -3977,6 +4026,13 @@ public final class gymsyncapp extends JFrame {
                 JOptionPane.showMessageDialog(this, "Guest full name is required.", "Validation Error", JOptionPane.WARNING_MESSAGE);
                 return;
             }
+            String rateType = BusinessRules.normalizeRateType((String) cbRate.getSelectedItem());
+            if (rateType == null) rateType = "Regular";
+            String discountId = tfDiscountId.getText().trim();
+            if (BusinessRules.requiresDiscountId(rateType) && discountId.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "ID number is required for " + rateType + " rate.", "Validation Error", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
             double fee;
             try {
                 fee = Double.parseDouble(tfFee.getText().trim());
@@ -3985,10 +4041,13 @@ public final class gymsyncapp extends JFrame {
                 JOptionPane.showMessageDialog(this, "Day fee must be a valid non-negative number.", "Validation Error", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            repo.addWalkIn(name, tfContact.getText().trim(), fee, tfNotes.getText().trim());
+            repo.addWalkIn(name, tfContact.getText().trim(), rateType, discountId, fee, tfNotes.getText().trim());
             tfName.setText("");
             tfContact.setText("");
-            tfFee.setText("80");
+            cbRate.setSelectedItem("Regular");
+            tfDiscountId.setText("");
+            tfDiscountId.setEnabled(false);
+            tfFee.setText("100");
             tfNotes.setText("");
             refreshRef[0].run();
         });
@@ -4173,12 +4232,10 @@ public final class gymsyncapp extends JFrame {
             u.emergencyContactNo = emPhone;
             u.fitnessLevel = (String) cbFitness.getSelectedItem();
 
-            repo.saveUser(u, rawPass);
             if (isNew) {
-                repo.addMembership(u.userId, start, end);
-                if (upgradeWalkInId != null) {
-                    repo.markWalkInUpgraded(upgradeWalkInId, u.userId);
-                }
+                repo.registerMemberWithPass(u, rawPass, start, end, upgradeWalkInId);
+            } else {
+                repo.saveUser(u, rawPass);
             }
             onComplete.run();
             dlg.dispose();
@@ -4287,6 +4344,7 @@ public final class gymsyncapp extends JFrame {
         Runnable refresh = () -> {
             model.setRowCount(0);
             for (User u : repo.getAllUsers()) {
+                if ("Member".equalsIgnoreCase(u.role)) continue;
                 model.addRow(new Object[]{
                         u.userId, "@" + u.username, u.role, u.firstName, u.lastName, u.contactNo, u.dateRegistered
                 });
@@ -4357,6 +4415,14 @@ public final class gymsyncapp extends JFrame {
             int id = (int) model.getValueAt(modelRow, 0);
             if (id == currentUser.userId) {
                 JOptionPane.showMessageDialog(this, "You cannot delete your own active Admin account.");
+                return;
+            }
+            String role = String.valueOf(model.getValueAt(modelRow, 2));
+            long adminCount = repo.getAllUsers().stream()
+                    .filter(u -> "Admin".equalsIgnoreCase(u.role))
+                    .count();
+            if ("Admin".equalsIgnoreCase(role) && adminCount <= 1) {
+                JOptionPane.showMessageDialog(this, "Cannot delete the last Admin account.");
                 return;
             }
             String username = String.valueOf(model.getValueAt(modelRow, 1));
@@ -4730,10 +4796,17 @@ public final class gymsyncapp extends JFrame {
 
     private static String escapeCsv(String val) {
         if (val == null) return "";
-        if (val.contains(",") || val.contains("\"") || val.contains("\n")) {
-            return "\"" + val.replace("\"", "\"\"") + "\"";
+        String safe = val;
+        if (!safe.isEmpty()) {
+            char first = safe.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                safe = "'" + safe;
+            }
         }
-        return val;
+        if (safe.contains(",") || safe.contains("\"") || safe.contains("\n") || safe.contains("\r")) {
+            return "\"" + safe.replace("\"", "\"\"") + "\"";
+        }
+        return safe;
     }
 
     private JPanel buildMemberWorkoutTab(User targetMember) {
@@ -4996,7 +5069,9 @@ public final class gymsyncapp extends JFrame {
         top.add(tfGoal);
 
         String[] cols = {"Day of Week", "Exercise ID", "Exercise Name", "Muscle Group", "Sets", "Reps"};
-        DefaultTableModel draftModel = new DefaultTableModel(cols, 0);
+        DefaultTableModel draftModel = new DefaultTableModel(cols, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
         JTable draftTable = new JTable(draftModel);
         styleModernTable(draftTable);
 

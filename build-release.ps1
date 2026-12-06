@@ -77,6 +77,7 @@ Quick Start (Windows):
 1. Extract this entire folder anywhere on your PC.
 2. Double-click GymSync.exe (Java is already bundled, no install needed).
 3. Wait 1-2 seconds for the desktop window to appear.
+4. Enjoy!
 
 Demo Operator Credentials:
 - Admin Desk: admin / admin123

@@ -94,32 +94,60 @@ public final class GymsyncServer {
         this.repo.initializeDatabase();
     }
 
-    public static void main(String[] args) throws Exception {
+    public static final class RunningServer implements AutoCloseable {
+        private final GymsyncServer app;
+        private final HttpServer server;
+        private final ExecutorService httpPool;
+        private final int port;
+
+        private RunningServer(GymsyncServer app, HttpServer server, ExecutorService httpPool) {
+            this.app = app;
+            this.server = server;
+            this.httpPool = httpPool;
+            this.port = server.getAddress().getPort();
+        }
+
+        public int port() {
+            return port;
+        }
+
+        public String baseUrl() {
+            return "http://127.0.0.1:" + port;
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
+            httpPool.shutdownNow();
+        }
+    }
+
+    public static RunningServer startServer(int preferredPort, boolean fallbackOnBusy) throws IOException {
         GymsyncServer app = new GymsyncServer();
         HttpServer boundServer;
         try {
-            boundServer = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 0);
+            boundServer = HttpServer.create(new InetSocketAddress("127.0.0.1", preferredPort), 0);
         } catch (java.net.BindException busy) {
+            if (!fallbackOnBusy) throw busy;
             boundServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         }
-        final HttpServer server = boundServer;
-        int boundPort = server.getAddress().getPort();
-        server.createContext("/api/", app::handleApi);
-        server.createContext("/", app::handleStatic);
+        boundServer.createContext("/api/", app::handleApi);
+        boundServer.createContext("/", app::handleStatic);
         ExecutorService httpPool = Executors.newFixedThreadPool(8);
-        server.setExecutor(httpPool);
-        server.start();
+        boundServer.setExecutor(httpPool);
+        boundServer.start();
+        return new RunningServer(app, boundServer, httpPool);
+    }
 
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            server.stop(0);
-            httpPool.shutdownNow();
-        }, "gymsync-shutdown"));
+    public static void main(String[] args) throws Exception {
+        RunningServer running = startServer(PORT, true);
+        Runtime.getRuntime().addShutdownHook(new Thread(running::close, "gymsync-shutdown"));
 
-        String url = "http://127.0.0.1:" + boundPort;
+        String url = running.baseUrl();
         System.out.println("====================================================");
         System.out.println(" GymSync Desktop App running (" + url + ")");
-        System.out.println(" Database: " + (app.repo.isJdbcConnected()
-                ? (app.repo.isMySql() ? "MySQL Live" : "SQLite Live")
+        System.out.println(" Database: " + (running.app.repo.isJdbcConnected()
+                ? (running.app.repo.isMySql() ? "MySQL Live" : "SQLite Live")
                 : "In-Memory Fallback"));
         System.out.println("====================================================");
 
@@ -133,8 +161,7 @@ public final class GymsyncServer {
             int exitCode = appWindow.waitFor();
             long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
             if (exitCode == 0 && elapsedMs >= 2000) {
-                server.stop(0);
-                httpPool.shutdownNow();
+                running.close();
                 System.exit(0);
             } else if (exitCode != 0) {
                 openDefaultBrowser(url);

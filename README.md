@@ -12,6 +12,9 @@ GymSync is a front-desk gym operations, membership, and workout-planning console
 # Run the HTTP server in headless mode (http://127.0.0.1:8080)
 ./run.sh --headless
 
+# Optional: run the Java unit and API integration test suite
+./test.sh
+
 # Optional: launch the legacy Java Swing desktop UI
 javac -encoding UTF-8 -d build -cp "lib/*" GymsyncServer.java gymsyncapp.java
 java -Dfile.encoding=UTF-8 -cp "build:lib/*" gymsyncapp --swing

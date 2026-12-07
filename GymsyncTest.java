@@ -1,14 +1,12 @@
 import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.time.format.TextStyle;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -315,12 +313,6 @@ public final class GymsyncTest {
     // Journey 3 & 4 (HTTP API Integration)
     // -------------------------------------------------------------------------
 
-    private static int findFreePort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0)) {
-            return socket.getLocalPort();
-        }
-    }
-
     private static HttpClient newCookieClient() {
         CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         return HttpClient.newBuilder().cookieHandler(cookies).build();
@@ -341,83 +333,82 @@ public final class GymsyncTest {
     }
 
     private static void runHttpSuite() throws Exception {
-        int port = findFreePort();
-        System.setProperty("gymsync.port", String.valueOf(port));
-        GymsyncServer.main(new String[]{"--headless"});
-        String baseUrl = "http://127.0.0.1:" + port;
+        try (GymsyncServer.RunningServer server = GymsyncServer.startServer(0, false)) {
+            String baseUrl = server.baseUrl();
 
-        runTest("testPublicHealthAndUnauthenticatedGuard", () -> {
-            HttpClient anon = HttpClient.newHttpClient();
-            HttpResponse<String> health = req(anon, baseUrl, "GET", "/api/health", null);
-            assertEquals(200, health.statusCode(), "Health check should be 200");
+            runTest("testPublicHealthAndUnauthenticatedGuard", () -> {
+                HttpClient anon = HttpClient.newHttpClient();
+                HttpResponse<String> health = req(anon, baseUrl, "GET", "/api/health", null);
+                assertEquals(200, health.statusCode(), "Health check should be 200");
 
-            HttpResponse<String> unauth = req(anon, baseUrl, "GET", "/api/members", null);
-            assertEquals(401, unauth.statusCode(), "Unauthenticated /api/members must return 401");
-        });
+                HttpResponse<String> unauth = req(anon, baseUrl, "GET", "/api/members", null);
+                assertEquals(401, unauth.statusCode(), "Unauthenticated /api/members must return 401");
+            });
 
-        runTest("testStaffVsAdminRbac", () -> {
-            HttpClient staff = newCookieClient();
-            HttpResponse<String> login = req(staff, baseUrl, "POST", "/api/login",
-                    "{\"username\":\"staff\",\"password\":\"staff123\"}");
-            assertEquals(200, login.statusCode(), "Staff login succeeds");
-            String setCookie = login.headers().firstValue("Set-Cookie").orElse("");
-            assertTrue(setCookie.contains("HttpOnly"), "Session cookie must be HttpOnly");
+            runTest("testStaffVsAdminRbac", () -> {
+                HttpClient staff = newCookieClient();
+                HttpResponse<String> login = req(staff, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"staff\",\"password\":\"staff123\"}");
+                assertEquals(200, login.statusCode(), "Staff login succeeds");
+                String setCookie = login.headers().firstValue("Set-Cookie").orElse("");
+                assertTrue(setCookie.contains("HttpOnly"), "Session cookie must be HttpOnly");
 
-            assertEquals(200, req(staff, baseUrl, "GET", "/api/me", null).statusCode(), "Staff /api/me 200");
-            assertEquals(200, req(staff, baseUrl, "GET", "/api/members", null).statusCode(), "Staff /api/members 200");
-            assertEquals(403, req(staff, baseUrl, "GET", "/api/staff", null).statusCode(), "Staff /api/staff 403");
-            assertEquals(403, req(staff, baseUrl, "DELETE", "/api/members/3", null).statusCode(), "Staff DELETE member 403");
-            assertEquals(403, req(staff, baseUrl, "POST", "/api/exercises", "{\"name\":\"X\"}").statusCode(), "Staff POST exercise 403");
-            assertEquals(403, req(staff, baseUrl, "GET", "/api/reports/csv", null).statusCode(), "Staff CSV 403");
+                assertEquals(200, req(staff, baseUrl, "GET", "/api/me", null).statusCode(), "Staff /api/me 200");
+                assertEquals(200, req(staff, baseUrl, "GET", "/api/members", null).statusCode(), "Staff /api/members 200");
+                assertEquals(403, req(staff, baseUrl, "GET", "/api/staff", null).statusCode(), "Staff /api/staff 403");
+                assertEquals(403, req(staff, baseUrl, "DELETE", "/api/members/3", null).statusCode(), "Staff DELETE member 403");
+                assertEquals(403, req(staff, baseUrl, "POST", "/api/exercises", "{\"name\":\"X\"}").statusCode(), "Staff POST exercise 403");
+                assertEquals(403, req(staff, baseUrl, "GET", "/api/reports/csv", null).statusCode(), "Staff CSV 403");
 
-            HttpClient admin = newCookieClient();
-            assertEquals(200, req(admin, baseUrl, "POST", "/api/login",
-                    "{\"username\":\"admin\",\"password\":\"admin123\"}").statusCode(), "Admin login succeeds");
-            assertEquals(200, req(admin, baseUrl, "GET", "/api/staff", null).statusCode(), "Admin /api/staff 200");
-            assertEquals(200, req(admin, baseUrl, "GET", "/api/reports/csv", null).statusCode(), "Admin CSV 200");
-            assertEquals(404, req(admin, baseUrl, "DELETE", "/api/exercises/99999", null).statusCode(), "Missing exercise 404");
-            assertEquals(404, req(admin, baseUrl, "DELETE", "/api/workout-plans/99999", null).statusCode(), "Missing plan 404");
-        });
+                HttpClient admin = newCookieClient();
+                assertEquals(200, req(admin, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"admin\",\"password\":\"admin123\"}").statusCode(), "Admin login succeeds");
+                assertEquals(200, req(admin, baseUrl, "GET", "/api/staff", null).statusCode(), "Admin /api/staff 200");
+                assertEquals(200, req(admin, baseUrl, "GET", "/api/reports/csv", null).statusCode(), "Admin CSV 200");
+                assertEquals(404, req(admin, baseUrl, "DELETE", "/api/exercises/99999", null).statusCode(), "Missing exercise 404");
+                assertEquals(404, req(admin, baseUrl, "DELETE", "/api/workout-plans/99999", null).statusCode(), "Missing plan 404");
+            });
 
-        runTest("testJsonEscapingAndCsvFormulaSafety", () -> {
-            HttpClient admin = newCookieClient();
-            assertEquals(200, req(admin, baseUrl, "POST", "/api/login",
-                    "{\"username\":\"admin\",\"password\":\"admin123\"}").statusCode(), "Admin login");
+            runTest("testJsonEscapingAndCsvFormulaSafety", () -> {
+                HttpClient admin = newCookieClient();
+                assertEquals(200, req(admin, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"admin\",\"password\":\"admin123\"}").statusCode(), "Admin login");
 
-            HttpResponse<String> created = req(admin, baseUrl, "POST", "/api/walkins",
-                    "{\"fullName\":\"=2+2\",\"notes\":\"[VIP]\\t{Room 1}\",\"discountType\":\"Regular\",\"feePaid\":\"100\"}");
-            assertEquals(201, created.statusCode(), "Walk-in creation succeeds");
+                HttpResponse<String> created = req(admin, baseUrl, "POST", "/api/walkins",
+                        "{\"fullName\":\"=2+2\",\"notes\":\"[VIP]\\t{Room 1}\",\"discountType\":\"Regular\",\"feePaid\":\"100\"}");
+                assertEquals(201, created.statusCode(), "Walk-in creation succeeds");
 
-            String walkInsBody = req(admin, baseUrl, "GET", "/api/walkins", null).body();
-            assertTrue(walkInsBody.contains("\"fullName\":\"=2+2\""), "fullName preserved in JSON");
-            assertTrue(walkInsBody.contains("\"notes\":\"[VIP]\\t{Room 1}\""), "Control char and brackets properly escaped as JSON string");
+                String walkInsBody = req(admin, baseUrl, "GET", "/api/walkins", null).body();
+                assertTrue(walkInsBody.contains("\"fullName\":\"=2+2\""), "fullName preserved in JSON");
+                assertTrue(walkInsBody.contains("\"notes\":\"[VIP]\\t{Room 1}\""), "Control char and brackets properly escaped as JSON string");
 
-            String csv = req(admin, baseUrl, "GET", "/api/reports/csv", null).body();
-            assertTrue(csv.contains("\"'=2+2\""), "CSV must neutralize leading '=' formula with apostrophe");
-        });
+                String csv = req(admin, baseUrl, "GET", "/api/reports/csv", null).body();
+                assertTrue(csv.contains("\"'=2+2\""), "CSV must neutralize leading '=' formula with apostrophe");
+            });
 
-        runTest("testPasswordRotationRevokesOperatorSessions", () -> {
-            HttpClient staff = newCookieClient();
-            assertEquals(200, req(staff, baseUrl, "POST", "/api/login",
-                    "{\"username\":\"staff\",\"password\":\"staff123\"}").statusCode(), "Staff login succeeds");
-            assertEquals(200, req(staff, baseUrl, "GET", "/api/me", null).statusCode(), "Staff session active before rotation");
+            runTest("testPasswordRotationRevokesOperatorSessions", () -> {
+                HttpClient staff = newCookieClient();
+                assertEquals(200, req(staff, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"staff\",\"password\":\"staff123\"}").statusCode(), "Staff login succeeds");
+                assertEquals(200, req(staff, baseUrl, "GET", "/api/me", null).statusCode(), "Staff session active before rotation");
 
-            HttpClient admin = newCookieClient();
-            assertEquals(200, req(admin, baseUrl, "POST", "/api/login",
-                    "{\"username\":\"admin\",\"password\":\"admin123\"}").statusCode(), "Admin login succeeds");
+                HttpClient admin = newCookieClient();
+                assertEquals(200, req(admin, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"admin\",\"password\":\"admin123\"}").statusCode(), "Admin login succeeds");
 
-            HttpResponse<String> rotate = req(admin, baseUrl, "PUT", "/api/staff/2",
-                    "{\"username\":\"staff\",\"role\":\"Staff\",\"firstName\":\"Christian\",\"lastName\":\"Teston\",\"contactNo\":\"0918-555-0102\",\"password\":\"staffNew456\"}");
-            assertEquals(200, rotate.statusCode(), "Admin password update succeeds");
+                HttpResponse<String> rotate = req(admin, baseUrl, "PUT", "/api/staff/2",
+                        "{\"username\":\"staff\",\"role\":\"Staff\",\"firstName\":\"Christian\",\"lastName\":\"Teston\",\"contactNo\":\"0918-555-0102\",\"password\":\"staffNew456\"}");
+                assertEquals(200, rotate.statusCode(), "Admin password update succeeds");
 
-            HttpResponse<String> staleCheck = req(staff, baseUrl, "GET", "/api/me", null);
-            assertEquals(401, staleCheck.statusCode(),
-                    "Old operator session cookie must be revoked (401) immediately after password change");
+                HttpResponse<String> staleCheck = req(staff, baseUrl, "GET", "/api/me", null);
+                assertEquals(401, staleCheck.statusCode(),
+                        "Old operator session cookie must be revoked (401) immediately after password change");
 
-            HttpClient staffNew = newCookieClient();
-            assertEquals(200, req(staffNew, baseUrl, "POST", "/api/login",
-                    "{\"username\":\"staff\",\"password\":\"staffNew456\"}").statusCode(), "New password login succeeds");
-        });
+                HttpClient staffNew = newCookieClient();
+                assertEquals(200, req(staffNew, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"staff\",\"password\":\"staffNew456\"}").statusCode(), "New password login succeeds");
+            });
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -433,6 +424,8 @@ public final class GymsyncTest {
 
         System.out.println("----------------------------------------------------");
         System.out.println("GymsyncTest summary: " + passed + " passed, " + failed + " failed");
-        System.exit(failed == 0 ? 0 : 1);
+        if (failed > 0) {
+            System.exit(1);
+        }
     }
 }

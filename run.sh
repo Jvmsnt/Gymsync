@@ -10,5 +10,5 @@ if ! command -v javac >/dev/null 2>&1 || ! command -v java >/dev/null 2>&1; then
 fi
 
 mkdir -p build
-javac -encoding UTF-8 -d build -cp "lib/*" GymsyncServer.java gymsyncapp.java
+javac -encoding UTF-8 -d build -cp "lib/*" GymsyncServer.java gymsyncapp.java GymsyncCodec.java DesktopLauncher.java GymsyncLocalStore.java GymsyncJdbcSchema.java GymsyncDemoSeeds.java
 exec java -Dfile.encoding=UTF-8 -cp "build:lib/*" GymsyncServer "$@"

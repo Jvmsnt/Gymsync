@@ -30,7 +30,7 @@ Double-click `run.bat` (requires JDK 17+ on `PATH`), or use the portable `.zip` 
 Member accounts (e.g., `carlos_m` / `member123`) are roster-only and blocked from operator sign-in.
 
 ## Optional Persistent Database Setup (MySQL / SQLite)
-By default, if no JDBC driver JAR is present in `lib/`, GymSync runs with its seeded in-memory dataset (changes are not persisted across restarts). To enable persistent storage:
+By default, if no JDBC driver JAR is present in `lib/`, GymSync persists all changes automatically to a local `gymsync.dat` file (configurable via `-Dgymsync.store.file=<path>`, or `-Dgymsync.store.file=memory` for ephemeral demo mode). To use MySQL or SQLite instead:
 
 1. Import [gymsync_database_schema_and_seed.sql](gymsync_database_schema_and_seed.sql) into MySQL 8.0+ (or point to a SQLite file).
 2. Place the corresponding JDBC driver JAR (`mysql-connector-j-*.jar` or `sqlite-jdbc-*.jar`) into `lib/`.

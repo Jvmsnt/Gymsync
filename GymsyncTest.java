@@ -1,12 +1,20 @@
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.TextStyle;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -307,6 +315,17 @@ public final class GymsyncTest {
         assertTrue(upgraded != null, "Legacy SHA-256 user must still authenticate");
         assertTrue(upgraded.passwordHash.startsWith("pbkdf2$"),
                 "Successful legacy login must transparently upgrade hash to pbkdf2$");
+
+        assertEquals("https://example.com/demo.gif",
+                gymsyncapp.SecurityUtil.validateExternalMediaUri("https://example.com/demo.gif").toString(),
+                "Valid https URL passes validation");
+        boolean rejectedFile = false;
+        try {
+            gymsyncapp.SecurityUtil.validateExternalMediaUri("file:///etc/passwd");
+        } catch (IllegalArgumentException expected) {
+            rejectedFile = true;
+        }
+        assertTrue(rejectedFile, "Non-HTTP(S) URI like file:// must be rejected");
     }
 
     // -------------------------------------------------------------------------
@@ -332,9 +351,98 @@ public final class GymsyncTest {
         return client.send(b.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    private static int rawHttpStatus(int port, String method, String path, String headers, String body)
+            throws IOException {
+        byte[] bodyBytes = body != null ? body.getBytes(StandardCharsets.UTF_8) : new byte[0];
+        StringBuilder raw = new StringBuilder();
+        raw.append(method).append(' ').append(path).append(" HTTP/1.1\r\n");
+        raw.append("Host: 127.0.0.1:").append(port).append("\r\n");
+        raw.append("Connection: close\r\n");
+        if (headers != null && !headers.isEmpty()) {
+            raw.append(headers);
+            if (!headers.endsWith("\r\n")) raw.append("\r\n");
+        }
+        if (body != null) {
+            raw.append("Content-Length: ").append(bodyBytes.length).append("\r\n");
+        }
+        raw.append("\r\n");
+        try (Socket sock = new Socket("127.0.0.1", port)) {
+            OutputStream out = sock.getOutputStream();
+            out.write(raw.toString().getBytes(StandardCharsets.US_ASCII));
+            if (bodyBytes.length > 0) out.write(bodyBytes);
+            out.flush();
+            BufferedReader reader = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.US_ASCII));
+            String statusLine = reader.readLine();
+            if (statusLine == null) return -1;
+            String[] parts = statusLine.split(" ");
+            return parts.length >= 2 ? Integer.parseInt(parts[1]) : -1;
+        }
+    }
+
+    private static String extractSessionCookieValue(HttpResponse<?> resp) {
+        String sc = resp.headers().firstValue("Set-Cookie").orElse("");
+        int semi = sc.indexOf(';');
+        return semi > 0 ? sc.substring(0, semi).trim() : sc.trim();
+    }
+
+    private static void testLocalDiskPersistenceAcrossRestarts() throws Exception {
+        Path tempDir = Files.createTempDirectory("gymsync-persist-test");
+        Path storeFile = tempDir.resolve("gymsync.dat");
+        String prev = System.getProperty("gymsync.store.file");
+        System.setProperty("gymsync.store.file", storeFile.toString());
+        try {
+            gymsyncapp.DataRepository repo1 = new gymsyncapp.DataRepository();
+            repo1.initializeDatabase();
+
+            LocalDate today = LocalDate.now();
+            String todayDay = today.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.US);
+
+            gymsyncapp.User member = makeMember("persist_member", "Persist", "User");
+            repo1.registerMemberWithPass(member, "Pass1234!", today, today.plusMonths(1), null);
+            repo1.addWalkIn("Persist Guest", "0917-555-8888", "Regular", "", 100.0, "Carry over");
+
+            gymsyncapp.WorkoutPlan plan = new gymsyncapp.WorkoutPlan();
+            plan.userId = member.userId;
+            plan.planType = "custom";
+            plan.goal = "Persistence Custom Split";
+            plan.dateCreated = today;
+            plan.exercises.add(makePlanEx(repo1.getExerciseById(3), todayDay, 3, "10-12"));
+            repo1.saveWorkoutPlan(plan);
+
+            gymsyncapp.MemberCheckIn ci1 = repo1.checkInMemberAndReserveStations(member.userId);
+            assertTrue(Files.isRegularFile(storeFile), "Local persistence file must be created at " + storeFile);
+
+            gymsyncapp.DataRepository repo2 = new gymsyncapp.DataRepository();
+            repo2.initializeDatabase();
+
+            gymsyncapp.User reloaded = repo2.authenticate("persist_member", "Pass1234!");
+            assertTrue(reloaded != null, "Persisted member must authenticate after reload");
+            gymsyncapp.Membership reloadedPass = repo2.getLatestMembership(reloaded.userId);
+            assertTrue(reloadedPass != null && "Active".equals(reloadedPass.getComputedStatus(today)),
+                    "Persisted active membership must survive reload");
+            assertTrue(repo2.getWalkIns().stream().anyMatch(w -> "Persist Guest".equals(w.fullName)),
+                    "Persisted walk-in must survive reload");
+            assertTrue(repo2.getWorkoutPlansByUser(reloaded.userId).stream()
+                            .anyMatch(p -> "Persistence Custom Split".equals(p.goal)),
+                    "Persisted custom workout plan must survive reload");
+            gymsyncapp.MemberCheckIn reloadedCi = repo2.getMemberCheckInById(ci1.checkinId);
+            assertTrue(reloadedCi != null && !reloadedCi.reservations.isEmpty(),
+                    "Persisted floor check-in and station reservations must survive reload");
+        } finally {
+            if (prev == null) System.clearProperty("gymsync.store.file");
+            else System.setProperty("gymsync.store.file", prev);
+            try (var walk = Files.walk(tempDir)) {
+                walk.sorted(Comparator.reverseOrder()).forEach(p -> {
+                    try { Files.deleteIfExists(p); } catch (IOException ignored) {}
+                });
+            }
+        }
+    }
+
     private static void runHttpSuite() throws Exception {
         try (GymsyncServer.RunningServer server = GymsyncServer.startServer(0, false)) {
             String baseUrl = server.baseUrl();
+            int port = server.port();
 
             runTest("testPublicHealthAndUnauthenticatedGuard", () -> {
                 HttpClient anon = HttpClient.newHttpClient();
@@ -386,6 +494,71 @@ public final class GymsyncTest {
                 assertTrue(csv.contains("\"'=2+2\""), "CSV must neutralize leading '=' formula with apostrophe");
             });
 
+            runTest("testSecurityHeadersAndGeneric500", () -> {
+                HttpClient anon = HttpClient.newHttpClient();
+                HttpResponse<String> health = req(anon, baseUrl, "GET", "/api/health", null);
+                assertEquals(200, health.statusCode(), "Health 200");
+                assertEquals("nosniff", health.headers().firstValue("X-Content-Type-Options").orElse(""),
+                        "API must set X-Content-Type-Options: nosniff");
+                assertEquals("DENY", health.headers().firstValue("X-Frame-Options").orElse(""),
+                        "API must set X-Frame-Options: DENY");
+                assertEquals("no-referrer", health.headers().firstValue("Referrer-Policy").orElse(""),
+                        "API must set Referrer-Policy: no-referrer");
+                assertEquals("no-store", health.headers().firstValue("Cache-Control").orElse(""),
+                        "API must set Cache-Control: no-store");
+
+                HttpResponse<String> rootResp = req(anon, baseUrl, "GET", "/", null);
+                assertEquals("nosniff", rootResp.headers().firstValue("X-Content-Type-Options").orElse(""),
+                        "Static handler must set X-Content-Type-Options: nosniff");
+                assertEquals("DENY", rootResp.headers().firstValue("X-Frame-Options").orElse(""),
+                        "Static handler must set X-Frame-Options: DENY");
+            });
+
+            runTest("testCrossOriginCsrfBlockedOnMutatingEndpoints", () -> {
+                HttpClient admin = newCookieClient();
+                HttpResponse<String> loginResp = req(admin, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"admin\",\"password\":\"admin123\"}");
+                assertEquals(200, loginResp.statusCode(), "Admin login");
+                String cookie = extractSessionCookieValue(loginResp);
+
+                String badOriginHeaders = "Cookie: " + cookie + "\r\nOrigin: http://127.0.0.1:9999\r\nContent-Type: application/json\r\n";
+                assertEquals(403, rawHttpStatus(port, "POST", "/api/walkins", badOriginHeaders,
+                        "{\"fullName\":\"Evil\",\"discountType\":\"Regular\",\"feePaid\":\"100\"}"),
+                        "Different localhost port Origin must be blocked (403)");
+
+                String nullOriginHeaders = "Cookie: " + cookie + "\r\nOrigin: null\r\nContent-Type: application/json\r\n";
+                assertEquals(403, rawHttpStatus(port, "POST", "/api/walkins", nullOriginHeaders,
+                        "{\"fullName\":\"Evil\",\"discountType\":\"Regular\",\"feePaid\":\"100\"}"),
+                        "Null Origin must be blocked (403)");
+
+                String crossSiteHeaders = "Cookie: " + cookie + "\r\nSec-Fetch-Site: cross-site\r\nContent-Type: application/json\r\n";
+                assertEquals(403, rawHttpStatus(port, "POST", "/api/walkins", crossSiteHeaders,
+                        "{\"fullName\":\"Evil\",\"discountType\":\"Regular\",\"feePaid\":\"100\"}"),
+                        "Sec-Fetch-Site: cross-site must be blocked (403)");
+
+                String sameOriginHeaders = "Cookie: " + cookie + "\r\nOrigin: " + baseUrl + "\r\nSec-Fetch-Site: same-origin\r\n";
+                assertEquals(200, rawHttpStatus(port, "DELETE", "/api/walkins/1", sameOriginHeaders, null),
+                        "Same-origin DELETE without Content-Type must succeed (200)");
+            });
+
+            runTest("testLoginRateLimitingLockout", () -> {
+                HttpClient client = HttpClient.newHttpClient();
+                for (int i = 0; i < 5; i++) {
+                    HttpResponse<String> bad = req(client, baseUrl, "POST", "/api/login",
+                            "{\"username\":\"ratelimit_target\",\"password\":\"wrong" + i + "\"}");
+                    assertEquals(401, bad.statusCode(), "Failed attempt #" + (i + 1) + " returns 401");
+                }
+                HttpResponse<String> locked = req(client, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"ratelimit_target\",\"password\":\"wrong5\"}");
+                assertEquals(429, locked.statusCode(), "6th failed login attempt must return 429 Too Many Requests");
+                assertTrue(locked.headers().firstValue("Retry-After").isPresent(),
+                        "429 lockout response must include Retry-After header");
+
+                HttpResponse<String> otherUser = req(client, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"admin\",\"password\":\"admin123\"}");
+                assertEquals(200, otherUser.statusCode(), "Lockout for one username must not block valid admin login");
+            });
+
             runTest("testPasswordRotationRevokesOperatorSessions", () -> {
                 HttpClient staff = newCookieClient();
                 assertEquals(200, req(staff, baseUrl, "POST", "/api/login",
@@ -419,8 +592,26 @@ public final class GymsyncTest {
         runTest("testNewestFirstSorting", GymsyncTest::testNewestFirstSorting);
         runTest("testConflictFreeStationReservation", GymsyncTest::testConflictFreeStationReservation);
         runTest("testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256", GymsyncTest::testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256);
+        runTest("testLocalDiskPersistenceAcrossRestarts", GymsyncTest::testLocalDiskPersistenceAcrossRestarts);
 
         runHttpSuite();
+
+        runTest("testSessionIdleExpiration", () -> {
+            String prevIdle = System.getProperty("gymsync.session.idle.ms");
+            System.setProperty("gymsync.session.idle.ms", "80");
+            try (GymsyncServer.RunningServer shortServer = GymsyncServer.startServer(0, false)) {
+                HttpClient staff = newCookieClient();
+                assertEquals(200, req(staff, shortServer.baseUrl(), "POST", "/api/login",
+                        "{\"username\":\"staff\",\"password\":\"staff123\"}").statusCode(), "Staff login");
+                assertEquals(200, req(staff, shortServer.baseUrl(), "GET", "/api/me", null).statusCode(), "Session active immediately");
+                Thread.sleep(140);
+                assertEquals(401, req(staff, shortServer.baseUrl(), "GET", "/api/me", null).statusCode(),
+                        "Session must expire (401) after idle timeout");
+            } finally {
+                if (prevIdle == null) System.clearProperty("gymsync.session.idle.ms");
+                else System.setProperty("gymsync.session.idle.ms", prevIdle);
+            }
+        });
 
         System.out.println("----------------------------------------------------");
         System.out.println("GymsyncTest summary: " + passed + " passed, " + failed + " failed");

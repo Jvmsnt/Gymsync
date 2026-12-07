@@ -87,7 +87,30 @@ public final class GymsyncServer {
     private static final String SESSION_COOKIE_NAME = "gymsync_session";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private final gymsyncapp.DataRepository repo;
-    private final Map<String, Integer> activeSessions = new ConcurrentHashMap<>();
+    private final Map<String, SessionRecord> activeSessions = new ConcurrentHashMap<>();
+    private final Map<String, LoginAttemptBucket> loginFailures = new ConcurrentHashMap<>();
+
+    private static final class SessionRecord {
+        final int userId;
+        final long createdAtMs;
+        volatile long lastAccessedAtMs;
+
+        SessionRecord(int userId, long nowMs) {
+            this.userId = userId;
+            this.createdAtMs = nowMs;
+            this.lastAccessedAtMs = nowMs;
+        }
+    }
+
+    private static final class LoginAttemptBucket {
+        long windowStartMs;
+        int failures;
+
+        LoginAttemptBucket(long windowStartMs) {
+            this.windowStartMs = windowStartMs;
+            this.failures = 0;
+        }
+    }
 
     public GymsyncServer() {
         this.repo = new gymsyncapp.DataRepository();
@@ -146,9 +169,7 @@ public final class GymsyncServer {
         String url = running.baseUrl();
         System.out.println("====================================================");
         System.out.println(" GymSync Desktop App running (" + url + ")");
-        System.out.println(" Database: " + (running.app.repo.isJdbcConnected()
-                ? (running.app.repo.isMySql() ? "MySQL Live" : "SQLite Live")
-                : "In-Memory Fallback"));
+        System.out.println(" Database: " + running.app.repo.getStorageModeLabel());
         System.out.println("====================================================");
 
         if (isHeadlessMode(args)) {
@@ -490,12 +511,46 @@ public final class GymsyncServer {
         }
 
         try {
+            if ("POST".equals(method) || "PUT".equals(method) || "DELETE".equals(method) || "PATCH".equals(method)) {
+                String secFetchSite = ex.getRequestHeaders().getFirst("Sec-Fetch-Site");
+                String hostHeader = ex.getRequestHeaders().getFirst("Host");
+                String origin = ex.getRequestHeaders().getFirst("Origin");
+                String referer = ex.getRequestHeaders().getFirst("Referer");
+                if (secFetchSite != null && "cross-site".equalsIgnoreCase(secFetchSite.trim())) {
+                    sendError(ex, 403, "Cross-origin request blocked.");
+                    return;
+                }
+                if (origin != null && !origin.trim().isEmpty()) {
+                    if ("null".equalsIgnoreCase(origin.trim()) || !originMatchesHost(origin.trim(), hostHeader)) {
+                        sendError(ex, 403, "Cross-origin request blocked.");
+                        return;
+                    }
+                } else if (referer != null && !referer.trim().isEmpty()) {
+                    if (!originMatchesHost(referer.trim(), hostHeader)) {
+                        sendError(ex, 403, "Cross-origin request blocked.");
+                        return;
+                    }
+                }
+                if ("POST".equals(method) || "PUT".equals(method)) {
+                    String contentType = ex.getRequestHeaders().getFirst("Content-Type");
+                    if (contentType != null && !contentType.trim().isEmpty()) {
+                        String ctLower = contentType.trim().toLowerCase(Locale.ROOT);
+                        if (ctLower.startsWith("application/x-www-form-urlencoded")
+                                || ctLower.startsWith("multipart/form-data")
+                                || ctLower.startsWith("text/plain")) {
+                            sendError(ex, 415, "Content-Type must be application/json.");
+                            return;
+                        }
+                    }
+                }
+            }
+
             if ("GET".equals(method) && "/api/health".equals(path)) {
-                String dbLabel = repo.isJdbcConnected() ? (repo.isMySql() ? "MySQL Live" : "SQLite Live") : "Memory DB";
                 sendJson(ex, 200, obj(
                         "jdbcConnected", repo.isJdbcConnected(),
                         "isMySql", repo.isMySql(),
-                        "dbLabel", dbLabel
+                        "persistent", repo.isPersistent(),
+                        "dbLabel", repo.getStorageModeLabel()
                 ));
                 return;
             }
@@ -508,21 +563,51 @@ public final class GymsyncServer {
                     sendError(ex, 400, "Username and password are required.");
                     return;
                 }
+                String remoteIp = (ex.getRemoteAddress() != null && ex.getRemoteAddress().getAddress() != null)
+                        ? ex.getRemoteAddress().getAddress().getHostAddress()
+                        : "local";
+                String rateKey = remoteIp + "|" + u.toLowerCase(Locale.ROOT);
+                int maxAttempts = Math.max(1, Integer.getInteger("gymsync.login.maxAttempts", 5));
+                long windowMs = Math.max(1000L, Long.getLong("gymsync.login.window.ms", 5L * 60 * 1000L));
+                long now = System.currentTimeMillis();
+                LoginAttemptBucket bucket = loginFailures.get(rateKey);
+                if (bucket != null) {
+                    if (now - bucket.windowStartMs >= windowMs) {
+                        loginFailures.remove(rateKey);
+                        bucket = null;
+                    } else if (bucket.failures >= maxAttempts) {
+                        long retrySec = Math.max(1L, (windowMs - (now - bucket.windowStartMs) + 999L) / 1000L);
+                        ex.getResponseHeaders().set("Retry-After", String.valueOf(retrySec));
+                        sendError(ex, 429, "Too many failed sign-in attempts. Please wait before trying again.");
+                        return;
+                    }
+                }
                 gymsyncapp.User auth = repo.authenticate(u, p);
                 if (auth == null) {
+                    if (bucket == null) {
+                        bucket = new LoginAttemptBucket(now);
+                        loginFailures.put(rateKey, bucket);
+                    }
+                    bucket.failures++;
                     sendError(ex, 401, "Invalid username or password.");
                     return;
                 }
                 if (!"Admin".equalsIgnoreCase(auth.role) && !"Staff".equalsIgnoreCase(auth.role)) {
+                    if (bucket == null) {
+                        bucket = new LoginAttemptBucket(now);
+                        loginFailures.put(rateKey, bucket);
+                    }
+                    bucket.failures++;
                     sendError(ex, 403, "Desk Management Access Only. Please sign in with an Admin or Staff account.");
                     return;
                 }
+                loginFailures.remove(rateKey);
                 String prevToken = extractSessionToken(ex);
                 if (prevToken != null) {
                     activeSessions.remove(prevToken);
                 }
                 String sessionToken = generateSessionToken();
-                activeSessions.put(sessionToken, auth.userId);
+                activeSessions.put(sessionToken, new SessionRecord(auth.userId, now));
                 setSessionCookie(ex, sessionToken);
                 sendJson(ex, 200, obj("user", userJson(auth)));
                 return;
@@ -937,7 +1022,7 @@ public final class GymsyncServer {
                     if (!newPass.isEmpty()) {
                         String callerToken = extractSessionToken(ex);
                         activeSessions.entrySet().removeIf(entry ->
-                                entry.getValue() == id && !entry.getKey().equals(callerToken));
+                                entry.getValue().userId == id && !entry.getKey().equals(callerToken));
                     }
                     sendJson(ex, 200, obj("user", userJson(updated)));
                     return;
@@ -952,7 +1037,7 @@ public final class GymsyncServer {
                         return;
                     }
                     repo.deleteUser(id);
-                    activeSessions.entrySet().removeIf(entry -> entry.getValue() == id);
+                    activeSessions.entrySet().removeIf(entry -> entry.getValue().userId == id);
                     sendJson(ex, 200, obj("deleted", true));
                     return;
                 }
@@ -1281,6 +1366,7 @@ public final class GymsyncServer {
                 }
                 String csv = buildReportsCsv();
                 byte[] bytes = csv.getBytes(StandardCharsets.UTF_8);
+                applySecurityHeaders(ex, true);
                 ex.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
                 ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"gymsync_reports_" + LocalDate.now() + ".csv\"");
                 ex.sendResponseHeaders(200, bytes.length);
@@ -1292,7 +1378,8 @@ public final class GymsyncServer {
         } catch (IllegalArgumentException e) {
             sendError(ex, 400, e.getMessage());
         } catch (Exception e) {
-            sendError(ex, 500, "Server error: " + e.getMessage());
+            System.err.println("[GymsyncServer] Internal error on " + method + " " + path + ": " + e.getMessage());
+            sendError(ex, 500, "An internal server error occurred.");
         }
     }
 
@@ -1337,12 +1424,14 @@ public final class GymsyncServer {
 
         if (bytes == null) {
             byte[] msg = "Frontend not built. Run: npm --prefix frontend run build".getBytes(StandardCharsets.UTF_8);
+            applySecurityHeaders(ex, false);
             ex.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
             ex.sendResponseHeaders(404, msg.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(msg); }
             return;
         }
 
+        applySecurityHeaders(ex, false);
         ex.getResponseHeaders().set("Content-Type", guessMime(resolvedName));
         if ("HEAD".equalsIgnoreCase(ex.getRequestMethod())) {
             ex.sendResponseHeaders(200, -1);
@@ -1385,10 +1474,13 @@ public final class GymsyncServer {
         if (cookieHeaders == null) return null;
         for (String header : cookieHeaders) {
             if (header == null || header.isEmpty()) continue;
-            for (String part : header.split(";")) {
+            for (String part : header.split("[;,]")) {
                 int eq = part.indexOf('=');
                 if (eq > 0 && SESSION_COOKIE_NAME.equals(part.substring(0, eq).trim())) {
                     String val = part.substring(eq + 1).trim();
+                    if (val.length() >= 2 && val.startsWith("\"") && val.endsWith("\"")) {
+                        val = val.substring(1, val.length() - 1);
+                    }
                     if (!val.isEmpty()) return val;
                 }
             }
@@ -1396,22 +1488,65 @@ public final class GymsyncServer {
         return null;
     }
 
+    private static boolean originMatchesHost(String urlStr, String hostHeader) {
+        if (hostHeader == null || hostHeader.isBlank()) return false;
+        try {
+            URI u = URI.create(urlStr);
+            String scheme = u.getScheme();
+            String host = u.getHost();
+            if (host == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+                return false;
+            }
+            int port = u.getPort();
+            String originHostPort = port > 0 ? (host + ":" + port) : host;
+            String expectedHost = hostHeader.trim();
+            if (originHostPort.equalsIgnoreCase(expectedHost)) {
+                return true;
+            }
+            if (port < 0) {
+                int defaultPort = "https".equalsIgnoreCase(scheme) ? 443 : 80;
+                return (host + ":" + defaultPort).equalsIgnoreCase(expectedHost);
+            }
+            return false;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    private static void applySecurityHeaders(HttpExchange ex, boolean isApi) {
+        var headers = ex.getResponseHeaders();
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("X-Frame-Options", "DENY");
+        headers.set("Referrer-Policy", "no-referrer");
+        if (isApi) {
+            headers.set("Cache-Control", "no-store");
+        }
+    }
+
     private gymsyncapp.User resolveSessionUser(HttpExchange ex) {
         String token = extractSessionToken(ex);
         if (token == null) return null;
-        Integer userId = activeSessions.get(token);
-        if (userId == null) return null;
-        gymsyncapp.User u = findUser(userId);
+        SessionRecord rec = activeSessions.get(token);
+        if (rec == null) return null;
+        long ttlMs = Math.max(1L, Long.getLong("gymsync.session.ttl.ms", 12L * 60 * 60 * 1000L));
+        long idleMs = Math.max(1L, Long.getLong("gymsync.session.idle.ms", 2L * 60 * 60 * 1000L));
+        long now = System.currentTimeMillis();
+        if (now - rec.createdAtMs > ttlMs || now - rec.lastAccessedAtMs > idleMs) {
+            activeSessions.remove(token);
+            return null;
+        }
+        gymsyncapp.User u = findUser(rec.userId);
         if (u == null || (!"Admin".equalsIgnoreCase(u.role) && !"Staff".equalsIgnoreCase(u.role))) {
             activeSessions.remove(token);
             return null;
         }
+        rec.lastAccessedAtMs = now;
         return u;
     }
 
     private static void setSessionCookie(HttpExchange ex, String token) {
         ex.getResponseHeaders().add("Set-Cookie",
-                SESSION_COOKIE_NAME + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
+                SESSION_COOKIE_NAME + "=" + token + "; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict");
     }
 
     private static void clearSessionCookie(HttpExchange ex) {
@@ -2304,6 +2439,7 @@ public final class GymsyncServer {
     }
 
     private static void sendJson(HttpExchange ex, int status, String json) throws IOException {
+        applySecurityHeaders(ex, true);
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         if (status == 204) {
             ex.sendResponseHeaders(204, -1);

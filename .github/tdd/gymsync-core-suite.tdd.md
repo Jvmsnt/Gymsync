@@ -9,6 +9,9 @@ Journeys were derived during this `/tdd-workflow` run against `GymsyncServer.jav
 4. **Credential & Session Hardening (`SecurityUtil`, `DataRepository`, `GymsyncServer`)**:
    - As an operator/member, I want passwords stored with unique per-user salted PBKDF2-HMAC-SHA256 (`pbkdf2$65536$...`), with transparent rehash on login for legacy SHA-256 database rows.
    - As an administrator, I want rotating an operator's password via `PUT /api/staff/{id}` to revoke their existing session cookies immediately (`401`).
+   - As a security reviewer, I want HTTP security headers (`nosniff`, `DENY`, `no-referrer`, `no-store`), cross-origin/cross-port CSRF blocking (`403`), login brute-force rate limiting (`429`), session TTL/idle expiration (`401`), generic `500` responses, and `http`/`https`-only Swing GIF downloads.
+5. **Zero-Config Local Persistence (`DataRepository`)**:
+   - As a front-desk operator without MySQL/SQLite JDBC installed, I want members, memberships, exercises, workout plans, walk-ins, and floor check-ins persisted atomically to `gymsync.dat` across restarts.
 
 ## 2. Task Execution Summary (RED -> GREEN -> REFACTOR)
 
@@ -29,10 +32,14 @@ Journeys were derived during this `/tdd-workflow` run against `GymsyncServer.jav
     GymsyncTest summary: 11 passed, 0 failed
     ```
 
-- **REFACTOR Checkpoint** — `refactor: add clean server lifecycle, CI test gate, and TDD evidence report`
+- **REFACTOR Checkpoint (`a254741`)** — `refactor: add clean server lifecycle, CI test gate, and TDD evidence report`
   - Extracted `GymsyncServer.RunningServer implements AutoCloseable` and `GymsyncServer.startServer(int, boolean)` so tests run on an ephemeral port (`0`) and stop cleanly without `System.exit(0)`.
   - Wired `GymsyncTest` into `.github/workflows/release.yml` and documented `./test.sh` in `README.md`.
   - Command: `time ./test.sh` -> `11 passed, 0 failed` in `4.636s` (exit code `0`).
+
+- **Security Hardening + Local Persistence Feature (RED -> GREEN, pending Gate 2 commit)**
+  - RED (`./test.sh`): `11 passed, 5 failed` (`testLocalDiskPersistenceAcrossRestarts`, `testSecurityHeadersAndGeneric500`, `testCrossOriginCsrfBlockedOnMutatingEndpoints`, `testLoginRateLimitingLockout`, `testSessionIdleExpiration`).
+  - GREEN (`./test.sh && javac -Xlint:all ...`): `16 passed, 0 failed`, 0 compiler warnings, plus live `/api/health` smoke check (`{"jdbcConnected":false,"isMySql":false,"persistent":true,"dbLabel":"Local Disk"}`).
 
 ## 3. Test Specification
 
@@ -49,8 +56,13 @@ Journeys were derived during this `/tdd-workflow` run against `GymsyncServer.jav
 | 9 | `HttpOnly` session cookies work and Staff vs. Admin RBAC + `404` delete guards hold | `GymsyncTest:testStaffVsAdminRbac` | integration | PASS | `./test.sh` |
 | 10 | JSON brackets/tabs round-trip intact and CSV neutralizes leading `=` formulas | `GymsyncTest:testJsonEscapingAndCsvFormulaSafety` | integration | PASS | `./test.sh` |
 | 11 | Rotating an operator password via `PUT /api/staff/{id}` revokes old sessions immediately (`401`) | `GymsyncTest:testPasswordRotationRevokesOperatorSessions` | integration | PASS | `./test.sh` |
+| 12 | Local disk persistence (`gymsync.dat`) preserves users, passes, walk-ins, plans, and check-ins across restarts | `GymsyncTest:testLocalDiskPersistenceAcrossRestarts` | integration | PASS | `./test.sh` |
+| 13 | API and static responses include `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Cache-Control: no-store` | `GymsyncTest:testSecurityHeadersAndGeneric500` | integration | PASS | `./test.sh` |
+| 14 | Cross-port/null `Origin` and `Sec-Fetch-Site: cross-site` mutations are blocked (`403`) | `GymsyncTest:testCrossOriginCsrfBlockedOnMutatingEndpoints` | integration | PASS | `./test.sh` |
+| 15 | 5 failed logins for the same IP + username lock out with `429` + `Retry-After` without blocking other accounts | `GymsyncTest:testLoginRateLimitingLockout` | integration | PASS | `./test.sh` |
+| 16 | Idle sessions expire (`401`) after configured idle timeout (`gymsync.session.idle.ms`) | `GymsyncTest:testSessionIdleExpiration` | integration | PASS | `./test.sh` |
 
 ## 4. Coverage & Known Gaps
 - **Java test runner**: Zero-dependency JDK assertions (`./test.sh`); no JaCoCo coverage report is configured.
-- **Database persistence tests**: `GymsyncTest` runs against the seeded in-memory repository because no MySQL or SQLite JDBC driver JAR is bundled in `lib/`.
+- **Database persistence tests**: `GymsyncTest` verifies local disk persistence (`gymsync.dat`) across `DataRepository` restarts; live MySQL/SQLite JDBC integration tests remain deferred until a JDBC driver JAR is bundled in `lib/`.
 - **Frontend unit/E2E tests**: `node`/`npm` is not installed in this environment, so React Vitest/Playwright tests and `frontend/dist/` rebuilds are deferred to an environment with Node.js (or `.github/workflows/release.yml`).

@@ -9,7 +9,12 @@ import java.awt.*;
 import java.awt.event.*;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -393,6 +398,20 @@ public final class gymsyncapp extends JFrame {
             return storedHash == null || !storedHash.startsWith(PBKDF2_PREFIX);
         }
 
+        public static java.net.URI validateExternalMediaUri(String rawUrl) {
+            if (rawUrl == null || rawUrl.trim().isEmpty()) {
+                throw new IllegalArgumentException("Media URL is required.");
+            }
+            java.net.URI uri = java.net.URI.create(rawUrl.trim());
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (host == null || host.isBlank()
+                    || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+                throw new IllegalArgumentException("Only http:// and https:// URLs are allowed.");
+            }
+            return uri;
+        }
+
         private static byte[] pbkdf2(char[] password, byte[] salt, int iterations, int keyBits) {
             PBEKeySpec spec = new PBEKeySpec(password, salt, iterations, keyBits);
             try {
@@ -623,7 +642,17 @@ public final class gymsyncapp extends JFrame {
         private static final String JDBC_URL = getConfig("gymsync.db.url", "GYMSYNC_DB_URL", "jdbc:sqlite:gymsync.db");
         private static final String JDBC_USER = getConfig("gymsync.db.user", "GYMSYNC_DB_USER", "");
         private static final String JDBC_PASS = getConfig("gymsync.db.password", "GYMSYNC_DB_PASSWORD", "");
+        private final Path localStorePath;
         private boolean jdbcAvailable = false;
+
+        public DataRepository() {
+            String storeCfg = getConfig("gymsync.store.file", "GYMSYNC_STORE_FILE", "gymsync.dat");
+            if ("memory".equalsIgnoreCase(storeCfg) || "none".equalsIgnoreCase(storeCfg)) {
+                this.localStorePath = null;
+            } else {
+                this.localStorePath = Paths.get(storeCfg).toAbsolutePath().normalize();
+            }
+        }
 
         private static boolean isMySqlUrl() {
             return JDBC_URL.toLowerCase(Locale.ROOT).startsWith("jdbc:mysql:");
@@ -664,17 +693,41 @@ public final class gymsyncapp extends JFrame {
         private int nextReservationId = 1;
 
         public void initializeDatabase() {
-            seedInMemoryDefaults();
             try (Connection conn = openConnection()) {
+                seedInMemoryDefaults();
                 jdbcAvailable = true;
                 createTablesIfNotExist(conn);
                 syncIfDatabaseEmpty(conn);
                 loadFromJdbc(conn);
+                return;
             } catch (SQLException ex) {
                 jdbcAvailable = false;
-                String msg = ex.getMessage();
-                System.err.println("[DataRepository] Warning: JDBC unavailable (" + (msg != null ? msg : "connection failed")
-                        + "). Running in ephemeral in-memory mode — changes will not persist across restarts.");
+                if (localStorePath != null) {
+                    if (Files.isRegularFile(localStorePath)) {
+                        try {
+                            if (Files.size(localStorePath) > 0) {
+                                loadFromLocalStore(localStorePath);
+                                System.err.println("[DataRepository] JDBC unavailable; loaded local store from " + localStorePath);
+                                return;
+                            }
+                        } catch (IOException | RuntimeException loadEx) {
+                            System.err.println("[DataRepository] Warning: could not read local store (" + loadEx.getMessage()
+                                    + "); re-seeding defaults.");
+                        }
+                    }
+                    seedInMemoryDefaults();
+                    try {
+                        saveToLocalStore();
+                        System.err.println("[DataRepository] JDBC unavailable; persisting data locally to " + localStorePath);
+                    } catch (RuntimeException saveEx) {
+                        System.err.println("[DataRepository] Warning: failed to initialize local store: " + saveEx.getMessage());
+                    }
+                } else {
+                    seedInMemoryDefaults();
+                    String msg = ex.getMessage();
+                    System.err.println("[DataRepository] Warning: JDBC unavailable (" + (msg != null ? msg : "connection failed")
+                            + "). Running in ephemeral in-memory mode — changes will not persist across restarts.");
+                }
             }
         }
 
@@ -684,6 +737,363 @@ public final class gymsyncapp extends JFrame {
 
         public boolean isJdbcConnected() {
             return jdbcAvailable;
+        }
+
+        public boolean isLocalDiskBacked() {
+            return !jdbcAvailable && localStorePath != null;
+        }
+
+        public boolean isPersistent() {
+            return jdbcAvailable || localStorePath != null;
+        }
+
+        public String getStorageModeLabel() {
+            if (jdbcAvailable) {
+                return isMySql() ? "MySQL Live" : "SQLite Live";
+            }
+            return localStorePath != null ? "Local Disk" : "Memory DB";
+        }
+
+        private static final String STORE_MAGIC = "GYMSYNC_STORE_V1";
+        private static final int STORE_VERSION = 1;
+
+        private static void writeStr(DataOutputStream out, String val) throws IOException {
+            if (val == null) {
+                out.writeInt(-1);
+                return;
+            }
+            byte[] bytes = val.getBytes(StandardCharsets.UTF_8);
+            out.writeInt(bytes.length);
+            out.write(bytes);
+        }
+
+        private static String readStr(DataInputStream in) throws IOException {
+            int len = in.readInt();
+            if (len < 0) return null;
+            if (len > 16 * 1024 * 1024) {
+                throw new IOException("Corrupt string length in local store: " + len);
+            }
+            byte[] bytes = in.readNBytes(len);
+            if (bytes.length != len) {
+                throw new EOFException("Unexpected end of local store file");
+            }
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
+
+        private static void writeDate(DataOutputStream out, LocalDate d) throws IOException {
+            writeStr(out, d != null ? d.toString() : null);
+        }
+
+        private static LocalDate readDate(DataInputStream in) throws IOException {
+            String raw = readStr(in);
+            return (raw == null || raw.isEmpty()) ? null : LocalDate.parse(raw);
+        }
+
+        private synchronized void saveToLocalStore() {
+            if (localStorePath == null) return;
+            try {
+                Path parent = localStorePath.getParent();
+                if (parent != null) Files.createDirectories(parent);
+                Path tmp = localStorePath.resolveSibling(localStorePath.getFileName().toString() + ".tmp");
+                try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
+                    writeStr(out, STORE_MAGIC);
+                    out.writeInt(STORE_VERSION);
+
+                    out.writeInt(users.size());
+                    for (User u : users) {
+                        out.writeInt(u.userId);
+                        writeStr(out, u.username);
+                        writeStr(out, u.passwordHash);
+                        writeStr(out, u.role);
+                        writeStr(out, u.firstName);
+                        writeStr(out, u.lastName);
+                        writeStr(out, u.contactNo);
+                        writeDate(out, u.birthdate);
+                        writeStr(out, u.gender);
+                        writeStr(out, u.address);
+                        writeStr(out, u.emergencyContactName);
+                        writeStr(out, u.emergencyContactNo);
+                        writeStr(out, u.fitnessLevel);
+                        writeStr(out, u.discountType);
+                        writeStr(out, u.discountIdNo);
+                        writeStr(out, u.fitnessGoal);
+                        writeDate(out, u.dateRegistered);
+                    }
+
+                    out.writeInt(memberships.size());
+                    for (Membership m : memberships) {
+                        out.writeInt(m.membershipId);
+                        out.writeInt(m.userId);
+                        writeStr(out, m.discountType);
+                        writeStr(out, m.discountIdNo);
+                        out.writeDouble(m.feePaid);
+                        writeDate(out, m.startDate);
+                        writeDate(out, m.endDate);
+                    }
+
+                    out.writeInt(exercises.size());
+                    for (Exercise ex : exercises) {
+                        out.writeInt(ex.exerciseId);
+                        writeStr(out, ex.name);
+                        writeStr(out, ex.muscleGroup);
+                        writeStr(out, ex.difficulty);
+                        writeStr(out, ex.equipment);
+                        writeStr(out, ex.description);
+                        writeStr(out, ex.customGifOrImagePath);
+                    }
+
+                    out.writeInt(workoutPlans.size());
+                    for (WorkoutPlan wp : workoutPlans) {
+                        out.writeInt(wp.workoutPlanId);
+                        out.writeInt(wp.userId);
+                        writeStr(out, wp.planType);
+                        writeStr(out, wp.goal);
+                        writeDate(out, wp.dateCreated);
+                        out.writeInt(wp.exercises.size());
+                        for (WorkoutPlanExercise wpe : wp.exercises) {
+                            out.writeInt(wpe.id);
+                            out.writeInt(wpe.workoutPlanId);
+                            out.writeInt(wpe.exerciseId);
+                            writeStr(out, wpe.exerciseName);
+                            writeStr(out, wpe.muscleGroup);
+                            writeStr(out, wpe.equipment);
+                            writeStr(out, wpe.dayOfWeek);
+                            out.writeInt(wpe.sets);
+                            writeStr(out, wpe.reps);
+                        }
+                    }
+
+                    out.writeInt(walkIns.size());
+                    for (WalkInVisit w : walkIns) {
+                        out.writeInt(w.walkinId);
+                        writeStr(out, w.fullName);
+                        writeStr(out, w.contactNo);
+                        writeStr(out, w.discountType);
+                        writeStr(out, w.discountIdNo);
+                        out.writeDouble(w.feePaid);
+                        writeDate(out, w.visitDate);
+                        writeStr(out, w.timeIn);
+                        writeStr(out, w.timeOut);
+                        writeStr(out, w.notes);
+                        out.writeInt(w.upgradedUserId != null ? w.upgradedUserId : -1);
+                    }
+
+                    out.writeInt(memberCheckIns.size());
+                    for (MemberCheckIn ci : memberCheckIns) {
+                        out.writeInt(ci.checkinId);
+                        out.writeInt(ci.userId);
+                        writeStr(out, ci.memberName);
+                        writeDate(out, ci.visitDate);
+                        writeStr(out, ci.timeIn);
+                        writeStr(out, ci.timeOut);
+                        out.writeInt(ci.workoutPlanId);
+                        writeStr(out, ci.planGoal);
+                        writeStr(out, ci.splitDayLabel);
+                        out.writeInt(ci.reservations.size());
+                        for (StationReservation sr : ci.reservations) {
+                            out.writeInt(sr.reservationId);
+                            out.writeInt(sr.checkinId);
+                            out.writeInt(sr.userId);
+                            writeStr(out, sr.memberName);
+                            out.writeInt(sr.exerciseId);
+                            writeStr(out, sr.exerciseName);
+                            writeStr(out, sr.stationName);
+                            writeStr(out, sr.muscleGroup);
+                            writeStr(out, sr.primaryMuscles);
+                            writeStr(out, sr.secondaryMuscles);
+                            out.writeInt(sr.sets);
+                            writeStr(out, sr.reps);
+                            writeDate(out, sr.visitDate);
+                            out.writeInt(sr.startMinute);
+                            out.writeInt(sr.endMinute);
+                            out.writeInt(sr.slotOrder);
+                            out.writeBoolean(sr.rotated);
+                        }
+                    }
+                }
+                Files.move(tmp, localStorePath, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException ioEx) {
+                System.err.println("[DataRepository] Failed to save local store: " + ioEx.getMessage());
+            }
+        }
+
+        private synchronized void loadFromLocalStore(Path file) throws IOException {
+            List<User> loadedUsers = new ArrayList<>();
+            List<Membership> loadedMemberships = new ArrayList<>();
+            List<Exercise> loadedExercises = new ArrayList<>();
+            List<WorkoutPlan> loadedPlans = new ArrayList<>();
+            List<WalkInVisit> loadedWalkIns = new ArrayList<>();
+            List<MemberCheckIn> loadedCheckIns = new ArrayList<>();
+
+            int maxUserId = 0, maxMemId = 0, maxExId = 0, maxPlanId = 0, maxPlanExId = 0;
+            int maxWalkInId = 0, maxCheckInId = 0, maxResId = 0;
+
+            try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+                String magic = readStr(in);
+                int version = in.readInt();
+                if (!STORE_MAGIC.equals(magic) || version != STORE_VERSION) {
+                    throw new IOException("Unsupported local store format");
+                }
+
+                int uCount = in.readInt();
+                for (int i = 0; i < uCount; i++) {
+                    User u = new User();
+                    u.userId = in.readInt();
+                    u.username = readStr(in);
+                    u.passwordHash = readStr(in);
+                    u.role = readStr(in);
+                    u.firstName = readStr(in);
+                    u.lastName = readStr(in);
+                    u.contactNo = readStr(in);
+                    u.birthdate = readDate(in);
+                    u.gender = readStr(in);
+                    u.address = readStr(in);
+                    u.emergencyContactName = readStr(in);
+                    u.emergencyContactNo = readStr(in);
+                    u.fitnessLevel = readStr(in);
+                    u.discountType = readStr(in);
+                    u.discountIdNo = readStr(in);
+                    u.fitnessGoal = readStr(in);
+                    u.dateRegistered = readDate(in);
+                    loadedUsers.add(u);
+                    maxUserId = Math.max(maxUserId, u.userId);
+                }
+
+                int mCount = in.readInt();
+                for (int i = 0; i < mCount; i++) {
+                    Membership m = new Membership();
+                    m.membershipId = in.readInt();
+                    m.userId = in.readInt();
+                    m.discountType = readStr(in);
+                    m.discountIdNo = readStr(in);
+                    m.feePaid = in.readDouble();
+                    m.startDate = readDate(in);
+                    m.endDate = readDate(in);
+                    loadedMemberships.add(m);
+                    maxMemId = Math.max(maxMemId, m.membershipId);
+                }
+
+                int eCount = in.readInt();
+                for (int i = 0; i < eCount; i++) {
+                    Exercise ex = new Exercise();
+                    ex.exerciseId = in.readInt();
+                    ex.name = readStr(in);
+                    ex.muscleGroup = readStr(in);
+                    ex.difficulty = readStr(in);
+                    ex.equipment = readStr(in);
+                    ex.description = readStr(in);
+                    ex.customGifOrImagePath = readStr(in);
+                    loadedExercises.add(ex);
+                    maxExId = Math.max(maxExId, ex.exerciseId);
+                }
+
+                int pCount = in.readInt();
+                for (int i = 0; i < pCount; i++) {
+                    WorkoutPlan wp = new WorkoutPlan();
+                    wp.workoutPlanId = in.readInt();
+                    wp.userId = in.readInt();
+                    wp.planType = readStr(in);
+                    wp.goal = readStr(in);
+                    wp.dateCreated = readDate(in);
+                    int peCount = in.readInt();
+                    for (int j = 0; j < peCount; j++) {
+                        WorkoutPlanExercise wpe = new WorkoutPlanExercise();
+                        wpe.id = in.readInt();
+                        wpe.workoutPlanId = in.readInt();
+                        wpe.exerciseId = in.readInt();
+                        wpe.exerciseName = readStr(in);
+                        wpe.muscleGroup = readStr(in);
+                        wpe.equipment = readStr(in);
+                        wpe.dayOfWeek = readStr(in);
+                        wpe.sets = in.readInt();
+                        wpe.reps = readStr(in);
+                        wp.exercises.add(wpe);
+                        maxPlanExId = Math.max(maxPlanExId, wpe.id);
+                    }
+                    loadedPlans.add(wp);
+                    maxPlanId = Math.max(maxPlanId, wp.workoutPlanId);
+                }
+
+                int wCount = in.readInt();
+                for (int i = 0; i < wCount; i++) {
+                    WalkInVisit w = new WalkInVisit();
+                    w.walkinId = in.readInt();
+                    w.fullName = readStr(in);
+                    w.contactNo = readStr(in);
+                    w.discountType = readStr(in);
+                    w.discountIdNo = readStr(in);
+                    w.feePaid = in.readDouble();
+                    w.visitDate = readDate(in);
+                    w.timeIn = readStr(in);
+                    w.timeOut = readStr(in);
+                    w.notes = readStr(in);
+                    int upg = in.readInt();
+                    w.upgradedUserId = upg > 0 ? upg : null;
+                    loadedWalkIns.add(w);
+                    maxWalkInId = Math.max(maxWalkInId, w.walkinId);
+                }
+
+                int cCount = in.readInt();
+                for (int i = 0; i < cCount; i++) {
+                    MemberCheckIn ci = new MemberCheckIn();
+                    ci.checkinId = in.readInt();
+                    ci.userId = in.readInt();
+                    ci.memberName = readStr(in);
+                    ci.visitDate = readDate(in);
+                    ci.timeIn = readStr(in);
+                    ci.timeOut = readStr(in);
+                    ci.workoutPlanId = in.readInt();
+                    ci.planGoal = readStr(in);
+                    ci.splitDayLabel = readStr(in);
+                    int rCount = in.readInt();
+                    for (int j = 0; j < rCount; j++) {
+                        StationReservation sr = new StationReservation();
+                        sr.reservationId = in.readInt();
+                        sr.checkinId = in.readInt();
+                        sr.userId = in.readInt();
+                        sr.memberName = readStr(in);
+                        sr.exerciseId = in.readInt();
+                        sr.exerciseName = readStr(in);
+                        sr.stationName = readStr(in);
+                        sr.muscleGroup = readStr(in);
+                        sr.primaryMuscles = readStr(in);
+                        sr.secondaryMuscles = readStr(in);
+                        sr.sets = in.readInt();
+                        sr.reps = readStr(in);
+                        sr.visitDate = readDate(in);
+                        sr.startMinute = in.readInt();
+                        sr.endMinute = in.readInt();
+                        sr.slotOrder = in.readInt();
+                        sr.rotated = in.readBoolean();
+                        ci.reservations.add(sr);
+                        maxResId = Math.max(maxResId, sr.reservationId);
+                    }
+                    loadedCheckIns.add(ci);
+                    maxCheckInId = Math.max(maxCheckInId, ci.checkinId);
+                }
+            }
+
+            users.clear();
+            users.addAll(loadedUsers);
+            memberships.clear();
+            memberships.addAll(loadedMemberships);
+            exercises.clear();
+            exercises.addAll(loadedExercises);
+            workoutPlans.clear();
+            workoutPlans.addAll(loadedPlans);
+            walkIns.clear();
+            walkIns.addAll(loadedWalkIns);
+            memberCheckIns.clear();
+            memberCheckIns.addAll(loadedCheckIns);
+
+            nextUserId = maxUserId + 1;
+            nextMembershipId = maxMemId + 1;
+            nextExerciseId = maxExId + 1;
+            nextPlanId = maxPlanId + 1;
+            nextPlanExId = maxPlanExId + 1;
+            nextWalkInId = maxWalkInId + 1;
+            nextCheckInId = maxCheckInId + 1;
+            nextReservationId = maxResId + 1;
         }
 
         private void ensureColumn(Connection conn, String table, String colDef) {
@@ -1317,6 +1727,9 @@ public final class gymsyncapp extends JFrame {
             u.fitnessGoal = (fitnessGoal != null && !fitnessGoal.isEmpty()) ? fitnessGoal : "Bulk";
             u.dateRegistered = regDate;
             users.add(u);
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
             return u;
         }
 
@@ -1362,6 +1775,8 @@ public final class gymsyncapp extends JFrame {
                             } catch (SQLException sqlEx) {
                                 logSqlError("authenticate(rehash)", sqlEx);
                             }
+                        } else if (isLocalDiskBacked()) {
+                            saveToLocalStore();
                         }
                     }
                     return u;
@@ -1499,6 +1914,9 @@ public final class gymsyncapp extends JFrame {
                     }
                 }
             }
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
             return u;
         }
 
@@ -1589,6 +2007,9 @@ public final class gymsyncapp extends JFrame {
             if (walkInTarget != null) {
                 walkInTarget.upgradedUserId = u.userId;
             }
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
             return m;
         }
 
@@ -1610,6 +2031,9 @@ public final class gymsyncapp extends JFrame {
                 if (w.upgradedUserId != null && w.upgradedUserId == userId) {
                     w.upgradedUserId = null;
                 }
+            }
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
             }
         }
 
@@ -1648,6 +2072,9 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             memberships.add(m);
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
             return m;
         }
 
@@ -1723,6 +2150,9 @@ public final class gymsyncapp extends JFrame {
                     }
                 }
             }
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
         }
 
         public boolean isExerciseUsedInPlans(int exerciseId) {
@@ -1745,6 +2175,9 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             exercises.removeIf(e -> e.exerciseId == exerciseId);
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
         }
 
         public List<WorkoutPlan> getAllWorkoutPlans() {
@@ -1809,6 +2242,9 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             workoutPlans.add(0, plan);
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
         }
 
         public void deleteWorkoutPlan(int workoutPlanId) {
@@ -1843,6 +2279,9 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             workoutPlans.removeIf(wp -> wp.workoutPlanId == workoutPlanId);
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
         }
 
         public List<WalkInVisit> getWalkIns() {
@@ -1895,6 +2334,9 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             walkIns.add(0, w);
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
             return w;
         }
 
@@ -1915,6 +2357,9 @@ public final class gymsyncapp extends JFrame {
                     }
                 }
                 w.timeOut = outTime;
+                if (isLocalDiskBacked()) {
+                    saveToLocalStore();
+                }
             }
             return w;
         }
@@ -1934,6 +2379,9 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             w.upgradedUserId = userId;
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
             return w;
         }
 
@@ -1948,6 +2396,9 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             walkIns.removeIf(w -> w.walkinId == walkinId);
+            if (isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
         }
 
         public List<MemberCheckIn> getMemberCheckIns() {
@@ -1994,7 +2445,7 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             int nowMin = LocalTime.now().getHour() * 60 + LocalTime.now().getMinute();
-            return buildAndStoreMemberCheckIn(member, today, nowMin, jdbcAvailable, preferredSplitDay);
+            return buildAndStoreMemberCheckIn(member, today, nowMin, true, preferredSplitDay);
         }
 
         private static int countStationOverlaps(List<StationReservation> active, String station, int start, int end) {
@@ -2014,14 +2465,14 @@ public final class gymsyncapp extends JFrame {
         }
 
         private MemberCheckIn buildAndStoreMemberCheckIn(User member, LocalDate date, int startMin,
-                                                         boolean persistJdbc, String preferredSplitDay) {
+                                                         boolean persistStore, String preferredSplitDay) {
             List<WorkoutPlan> plans = getWorkoutPlansByUser(member.userId);
             WorkoutPlan plan = plans.isEmpty() ? null : plans.get(0);
             if (plan == null || plan.exercises.isEmpty()) {
                 String goal = (member.fitnessGoal != null && !member.fitnessGoal.isEmpty()) ? member.fitnessGoal : "Bulk";
                 String level = (member.fitnessLevel != null && !member.fitnessLevel.isEmpty()) ? member.fitnessLevel : "Beginner";
                 plan = BusinessRules.generateRuleBasedPlan(member.userId, goal, level, 3, "Full Gym", true, exercises);
-                if (persistJdbc) {
+                if (persistStore && jdbcAvailable) {
                     saveWorkoutPlan(plan);
                 } else {
                     plan.workoutPlanId = nextPlanId++;
@@ -2135,7 +2586,7 @@ public final class gymsyncapp extends JFrame {
                 curMin = sr.endMinute;
             }
 
-            if (persistJdbc) {
+            if (persistStore && jdbcAvailable) {
                 try (Connection conn = openConnection()) {
                     boolean prevAuto = conn.getAutoCommit();
                     conn.setAutoCommit(false);
@@ -2186,6 +2637,9 @@ public final class gymsyncapp extends JFrame {
                 }
             }
             memberCheckIns.add(0, ci);
+            if (persistStore && isLocalDiskBacked()) {
+                saveToLocalStore();
+            }
             return ci;
         }
 
@@ -2220,6 +2674,9 @@ public final class gymsyncapp extends JFrame {
                     if (sr.endMinute > nowMin) {
                         sr.endMinute = Math.max(sr.startMinute, nowMin);
                     }
+                }
+                if (isLocalDiskBacked()) {
+                    saveToLocalStore();
                 }
             }
             return ci;
@@ -3007,11 +3464,42 @@ public final class gymsyncapp extends JFrame {
                 new SwingWorker<java.io.File, Void>() {
                     @Override
                     protected java.io.File doInBackground() throws Exception {
+                        java.net.URI safeUri = SecurityUtil.validateExternalMediaUri(trimmedUrl);
                         java.io.File imgDir = new java.io.File("images");
                         if (!imgDir.exists()) imgDir.mkdirs();
                         java.io.File dest = new java.io.File(imgDir, exercise.getDefaultGifFilename());
-                        try (java.io.InputStream in = java.net.URI.create(trimmedUrl).toURL().openStream()) {
-                            java.nio.file.Files.copy(in, dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        java.io.File tmpDest = new java.io.File(imgDir, exercise.getDefaultGifFilename() + ".tmp");
+                        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) safeUri.toURL().openConnection();
+                        conn.setConnectTimeout(5000);
+                        conn.setReadTimeout(10000);
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setRequestProperty("User-Agent", "GymSync-Desktop/2.0");
+                        try {
+                            int status = conn.getResponseCode();
+                            if (status < 200 || status >= 300) {
+                                throw new java.io.IOException("HTTP " + status + " from media server");
+                            }
+                            long maxBytes = 10L * 1024L * 1024L;
+                            long total = 0L;
+                            byte[] buf = new byte[8192];
+                            try (java.io.InputStream in = conn.getInputStream();
+                                 java.io.OutputStream out = new java.io.FileOutputStream(tmpDest)) {
+                                int n;
+                                while ((n = in.read(buf)) != -1) {
+                                    total += n;
+                                    if (total > maxBytes) {
+                                        throw new java.io.IOException("Media file exceeds 10 MB limit");
+                                    }
+                                    out.write(buf, 0, n);
+                                }
+                            }
+                            java.nio.file.Files.move(tmpDest.toPath(), dest.toPath(),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        } catch (Exception ex) {
+                            java.nio.file.Files.deleteIfExists(tmpDest.toPath());
+                            throw ex;
+                        } finally {
+                            conn.disconnect();
                         }
                         return dest;
                     }
@@ -3623,10 +4111,10 @@ public final class gymsyncapp extends JFrame {
         userNameLbl.setForeground(TEXT_PRIMARY);
         userNameLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        String dbTag = repo.isJdbcConnected() ? (repo.isMySql() ? "MySQL Live" : "SQLite Live") : "Memory DB";
+        String dbTag = repo.getStorageModeLabel();
         JLabel userRoleLbl = new JLabel(currentUser.role.toUpperCase(Locale.ROOT) + "  •  " + dbTag);
         userRoleLbl.setFont(new Font("SansSerif", Font.PLAIN, 11));
-        userRoleLbl.setForeground(repo.isJdbcConnected() ? NEON_EMERALD : TEXT_MUTED);
+        userRoleLbl.setForeground(repo.isPersistent() ? NEON_EMERALD : TEXT_MUTED);
         userRoleLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel footerBtns = new JPanel(new GridLayout(1, 2, 6, 0));
@@ -3667,7 +4155,7 @@ public final class gymsyncapp extends JFrame {
 
         JLabel dbPill = new JLabel(dbTag);
         dbPill.setFont(new Font("SansSerif", Font.BOLD, 11));
-        dbPill.setForeground(repo.isJdbcConnected() ? NEON_EMERALD : TEXT_MUTED);
+        dbPill.setForeground(repo.isPersistent() ? NEON_EMERALD : TEXT_MUTED);
         pageHeader.add(dbPill, BorderLayout.EAST);
 
         workspace.add(pageHeader, BorderLayout.NORTH);

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+mkdir -p test-build
+javac -encoding UTF-8 -Xlint:all -d test-build -cp "lib/*" GymsyncServer.java gymsyncapp.java GymsyncTest.java
+java -ea -Dfile.encoding=UTF-8 -cp "test-build:lib/*" GymsyncTest

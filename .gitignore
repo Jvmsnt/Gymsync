@@ -4,3 +4,5 @@ frontend/node_modules/
 release/
 build-stage/
 build/
+test-build/
+Gymsync/

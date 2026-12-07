@@ -905,7 +905,13 @@ public final class GymsyncServer {
                         return;
                     }
                     gymsyncapp.User updated = applyOperatorFields(copyUser(target), b);
-                    repo.saveUser(updated, b.getOrDefault("password", "").trim());
+                    String newPass = b.getOrDefault("password", "").trim();
+                    repo.saveUser(updated, newPass);
+                    if (!newPass.isEmpty()) {
+                        String callerToken = extractSessionToken(ex);
+                        activeSessions.entrySet().removeIf(entry ->
+                                entry.getValue() == id && !entry.getKey().equals(callerToken));
+                    }
                     sendJson(ex, 200, obj("user", userJson(updated)));
                     return;
                 }

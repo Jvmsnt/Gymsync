@@ -39,7 +39,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 CREATE TABLE User (
     user_id                INT          AUTO_INCREMENT PRIMARY KEY,
     username               VARCHAR(50)  NOT NULL UNIQUE,
-    password_hash          VARCHAR(64)  NOT NULL, -- SHA-256 hex digest
+    password_hash          VARCHAR(255) NOT NULL, -- PBKDF2-HMAC-SHA256 or legacy SHA-256 hex digest
     role                   VARCHAR(15)  NOT NULL CHECK (role IN ('Admin', 'Staff', 'Member')),
     first_name             VARCHAR(60)  NOT NULL,
     last_name              VARCHAR(60)  NOT NULL,

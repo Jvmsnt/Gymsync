@@ -7,9 +7,13 @@ import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.*;
 import java.awt.event.*;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.security.spec.InvalidKeySpecException;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -329,6 +333,12 @@ public final class gymsyncapp extends JFrame {
     // 2. Security, validation, and business logic
 
     public static class SecurityUtil {
+        private static final String PBKDF2_PREFIX = "pbkdf2$";
+        private static final int PBKDF2_ITERATIONS = 65536;
+        private static final int PBKDF2_KEY_BITS = 256;
+        private static final int PBKDF2_SALT_BYTES = 16;
+        private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
         public static String sha256(String input) {
             if (input == null) return "";
             try {
@@ -341,6 +351,57 @@ public final class gymsyncapp extends JFrame {
                 return sb.toString();
             } catch (NoSuchAlgorithmException e) {
                 throw new RuntimeException("SHA-256 algorithm not available", e);
+            }
+        }
+
+        public static String hashPassword(String rawPassword) {
+            String safe = rawPassword != null ? rawPassword : "";
+            byte[] salt = new byte[PBKDF2_SALT_BYTES];
+            SECURE_RANDOM.nextBytes(salt);
+            byte[] derived = pbkdf2(safe.toCharArray(), salt, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS);
+            Base64.Encoder enc = Base64.getEncoder();
+            return PBKDF2_PREFIX + PBKDF2_ITERATIONS + "$"
+                    + enc.encodeToString(salt) + "$"
+                    + enc.encodeToString(derived);
+        }
+
+        public static boolean verifyPassword(String rawPassword, String storedHash) {
+            if (rawPassword == null || storedHash == null || storedHash.isEmpty()) {
+                return false;
+            }
+            if (storedHash.startsWith(PBKDF2_PREFIX)) {
+                String[] parts = storedHash.split("\\$");
+                if (parts.length != 4) return false;
+                try {
+                    int iterations = Integer.parseInt(parts[1]);
+                    if (iterations <= 0) return false;
+                    Base64.Decoder dec = Base64.getDecoder();
+                    byte[] salt = dec.decode(parts[2]);
+                    byte[] expected = dec.decode(parts[3]);
+                    byte[] actual = pbkdf2(rawPassword.toCharArray(), salt, iterations, expected.length * 8);
+                    return MessageDigest.isEqual(actual, expected);
+                } catch (IllegalArgumentException ex) {
+                    return false;
+                }
+            }
+            byte[] actualHex = sha256(rawPassword).getBytes(StandardCharsets.UTF_8);
+            byte[] expectedHex = storedHash.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+            return MessageDigest.isEqual(actualHex, expectedHex);
+        }
+
+        public static boolean needsRehash(String storedHash) {
+            return storedHash == null || !storedHash.startsWith(PBKDF2_PREFIX);
+        }
+
+        private static byte[] pbkdf2(char[] password, byte[] salt, int iterations, int keyBits) {
+            PBEKeySpec spec = new PBEKeySpec(password, salt, iterations, keyBits);
+            try {
+                SecretKeyFactory skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+                return skf.generateSecret(spec).getEncoded();
+            } catch (NoSuchAlgorithmException | InvalidKeySpecException e) {
+                throw new RuntimeException("PBKDF2WithHmacSHA256 algorithm not available", e);
+            } finally {
+                spec.clearPassword();
             }
         }
     }
@@ -644,7 +705,7 @@ public final class gymsyncapp extends JFrame {
                 st.execute("CREATE TABLE IF NOT EXISTS User (" +
                         "user_id " + pkAuto + "," +
                         "username VARCHAR(50) NOT NULL UNIQUE," +
-                        "password_hash VARCHAR(64) NOT NULL," +
+                        "password_hash VARCHAR(255) NOT NULL," +
                         "role VARCHAR(15) NOT NULL," +
                         "first_name VARCHAR(60) NOT NULL," +
                         "last_name VARCHAR(60) NOT NULL," +
@@ -1240,7 +1301,7 @@ public final class gymsyncapp extends JFrame {
             User u = new User();
             u.userId = nextUserId++;
             u.username = username;
-            u.passwordHash = SecurityUtil.sha256(rawPass);
+            u.passwordHash = SecurityUtil.hashPassword(rawPass);
             u.role = role;
             u.firstName = fn;
             u.lastName = ln;
@@ -1284,9 +1345,25 @@ public final class gymsyncapp extends JFrame {
         }
 
         public User authenticate(String username, String rawPassword) {
-            String hash = SecurityUtil.sha256(rawPassword);
+            if (username == null || rawPassword == null) return null;
+            String cleanUser = username.trim();
             for (User u : users) {
-                if (u.username.equalsIgnoreCase(username.trim()) && u.passwordHash.equalsIgnoreCase(hash)) {
+                if (u.username.equalsIgnoreCase(cleanUser)
+                        && SecurityUtil.verifyPassword(rawPassword, u.passwordHash)) {
+                    if (SecurityUtil.needsRehash(u.passwordHash)) {
+                        String upgraded = SecurityUtil.hashPassword(rawPassword);
+                        u.passwordHash = upgraded;
+                        if (jdbcAvailable) {
+                            try (Connection conn = openConnection();
+                                 PreparedStatement ps = conn.prepareStatement("UPDATE User SET password_hash=? WHERE user_id=?")) {
+                                ps.setString(1, upgraded);
+                                ps.setInt(2, u.userId);
+                                ps.executeUpdate();
+                            } catch (SQLException sqlEx) {
+                                logSqlError("authenticate(rehash)", sqlEx);
+                            }
+                        }
+                    }
                     return u;
                 }
             }
@@ -1354,7 +1431,7 @@ public final class gymsyncapp extends JFrame {
 
         public User saveUser(User u, String rawPasswordIfNewOrChanged) {
             if (rawPasswordIfNewOrChanged != null && !rawPasswordIfNewOrChanged.isEmpty()) {
-                u.passwordHash = SecurityUtil.sha256(rawPasswordIfNewOrChanged);
+                u.passwordHash = SecurityUtil.hashPassword(rawPasswordIfNewOrChanged);
             }
             if (u.discountType == null || u.discountType.isEmpty()) u.discountType = "Regular";
             if (u.fitnessGoal == null || u.fitnessGoal.isEmpty()) u.fitnessGoal = "Bulk";
@@ -1432,7 +1509,7 @@ public final class gymsyncapp extends JFrame {
         public Membership registerMemberWithPass(User u, String rawPassword, LocalDate startDate,
                                                  LocalDate endDate, Integer upgradeWalkInId) {
             if (rawPassword != null && !rawPassword.isEmpty()) {
-                u.passwordHash = SecurityUtil.sha256(rawPassword);
+                u.passwordHash = SecurityUtil.hashPassword(rawPassword);
             }
             if (u.discountType == null || u.discountType.isEmpty()) u.discountType = "Regular";
             if (u.fitnessGoal == null || u.fitnessGoal.isEmpty()) u.fitnessGoal = "Bulk";

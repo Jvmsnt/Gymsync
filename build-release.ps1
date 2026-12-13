@@ -29,7 +29,7 @@ if (Test-Path $ReleaseDir) { Remove-Item -Recurse -Force $ReleaseDir }
 New-Item -ItemType Directory -Force -Path $ClassesDir, $InputDir, $AppImageDir, $ReleaseDir | Out-Null
 
 Write-Host "[2/6] Compiling Java backend..."
-javac -encoding UTF-8 -Xlint:deprecation -d $ClassesDir -cp "lib/*" GymsyncServer.java gymsyncapp.java GymsyncCodec.java DesktopLauncher.java GymsyncLocalStore.java GymsyncJdbcSchema.java GymsyncDemoSeeds.java
+javac --release 17 -encoding UTF-8 -Xlint:deprecation -d $ClassesDir -cp "lib/*" GymsyncServer.java gymsyncapp.java GymsyncCodec.java DesktopLauncher.java GymsyncLocalStore.java GymsyncJdbcSchema.java GymsyncDemoSeeds.java
 if ($LASTEXITCODE -ne 0) { throw "Java compilation failed with exit code $LASTEXITCODE" }
 
 Write-Host "[3/6] Embedding frontend/dist inside JAR resources..."
@@ -79,14 +79,9 @@ Quick Start (Windows):
 3. Wait 1-2 seconds for the desktop window to appear.
 4. Enjoy!
 
-Demo Operator Credentials:
-- Admin Desk: admin / admin123
-- Staff Desk: staff / staff123
-(Member accounts are roster-only and blocked from operator console login.)
-
-Optional MySQL Database Setup:
-- Import gymsync_database_schema_and_seed.sql into MySQL.
-- Without a MySQL JDBC driver configured, GymSync runs automatically in instant In-Memory Demo mode.
+First launch asks for a new admin password (at least 12 characters).
+Sign in as admin. Keep the local gymsync.dat file with your installation.
+Set GYMSYNC_STORE_FILE=memory for disposable classroom demo data.
 "@
 Set-Content -Path (Join-Path $BundledDir "README.txt") -Value $ReadmeContent -Encoding UTF8
 

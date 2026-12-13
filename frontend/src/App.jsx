@@ -378,7 +378,7 @@ export default function App() {
                 </div>
               </TooltipTrigger>
               <TooltipContent side="right">
-                {health.jdbcConnected ? 'Connected via JDBC' : 'Running with seeded in-memory dataset'}
+                {health.demo ? 'Demo data is discarded on exit' : health.dbLabel}
               </TooltipContent>
             </Tooltip>
 
@@ -432,7 +432,8 @@ export default function App() {
                     try {
                       await api('/api/logout', { method: 'POST' })
                     } catch {
-                      // Ignore sign-out errors and clear local session state
+                      toast.error('Sign out failed. Retry before leaving the desk.')
+                      return
                     }
                     setUser(null)
                   },
@@ -917,39 +918,43 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
             </Button>
           </form>
 
-          <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-border" />
-            <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              1-Click Demo Access
-            </span>
-            <div className="h-px flex-1 bg-border" />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => submitLogin('admin', 'admin123')}
-              className="rounded-xl border border-input bg-surface-2 p-3.5 text-left hover:bg-surface-3 hover:border-volt/50 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                <Shield className="h-4 w-4 text-volt" />
-                Admin Desk
+          {health.demo && (
+            <>
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-border" />
+                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  1-Click Demo Access
+                </span>
+                <div className="h-px flex-1 bg-border" />
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">Full roster &amp; staff</p>
-            </button>
 
-            <button
-              type="button"
-              onClick={() => submitLogin('staff', 'staff123')}
-              className="rounded-xl border border-input bg-surface-2 p-3.5 text-left hover:bg-surface-3 hover:border-[#3DDC97]/50 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                <Users className="h-4 w-4 text-[#3DDC97]" />
-                Staff Desk
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => submitLogin('admin', 'admin123')}
+                  className="rounded-xl border border-input bg-surface-2 p-3.5 text-left hover:bg-surface-3 hover:border-volt/50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Shield className="h-4 w-4 text-volt" />
+                    Admin Desk
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Full roster &amp; staff</p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => submitLogin('staff', 'staff123')}
+                  className="rounded-xl border border-input bg-surface-2 p-3.5 text-left hover:bg-surface-3 hover:border-[#3DDC97]/50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Users className="h-4 w-4 text-[#3DDC97]" />
+                    Staff Desk
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Check-in &amp; renewals</p>
+                </button>
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">Check-in &amp; renewals</p>
-            </button>
-          </div>
+            </>
+          )}
         </motion.div>
 
         <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
@@ -2401,7 +2406,8 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
                 <Label>{editingUser ? 'New Password (optional)' : 'Password *'}</Label>
                 <Input
                   type="password"
-                  placeholder={editingUser ? 'Leave blank to keep current' : ''}
+                  placeholder={editingUser ? 'Leave blank to keep current' : 'At least 12 characters'}
+                  minLength={12}
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                 />

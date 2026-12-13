@@ -140,17 +140,24 @@ public final class GymsyncServer {
         public void close() {
             server.stop(0);
             httpPool.shutdownNow();
+            app.repo.close();
         }
     }
 
     public static RunningServer startServer(int preferredPort, boolean fallbackOnBusy) throws IOException {
-        GymsyncServer app = new GymsyncServer();
         HttpServer boundServer;
         try {
             boundServer = HttpServer.create(new InetSocketAddress("127.0.0.1", preferredPort), 0);
         } catch (java.net.BindException busy) {
             if (!fallbackOnBusy) throw busy;
             boundServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        }
+        GymsyncServer app;
+        try {
+            app = new GymsyncServer();
+        } catch (RuntimeException failure) {
+            boundServer.stop(0);
+            throw failure;
         }
         boundServer.createContext("/api/", app::handleApi);
         boundServer.createContext("/", app::handleStatic);
@@ -161,7 +168,17 @@ public final class GymsyncServer {
     }
 
     public static void main(String[] args) throws Exception {
-        RunningServer running = startServer(PORT, true);
+        if (isHeadlessMode(args)) System.setProperty("gymsync.headless", "true");
+        RunningServer running;
+        try {
+            running = startServer(PORT, true);
+        } catch (RuntimeException failure) {
+            if (!isHeadlessMode(args) && !java.awt.GraphicsEnvironment.isHeadless()) {
+                javax.swing.JOptionPane.showMessageDialog(null, failure.getMessage(),
+                        "GymSync startup failed", javax.swing.JOptionPane.ERROR_MESSAGE);
+            }
+            throw failure;
+        }
         Runtime.getRuntime().addShutdownHook(new Thread(running::close, "gymsync-shutdown"));
 
         String url = running.baseUrl();
@@ -206,6 +223,10 @@ public final class GymsyncServer {
         }
 
         try {
+            if (repo.storageFailed()) {
+                sendError(ex, 503, "Storage unavailable. Restore the local store and restart GymSync.");
+                return;
+            }
             if (!enforceMutatingCsrfAndContentType(ex, method)) {
                 return;
             }
@@ -215,6 +236,7 @@ public final class GymsyncServer {
                         "jdbcConnected", repo.isJdbcConnected(),
                         "isMySql", repo.isMySql(),
                         "persistent", repo.isPersistent(),
+                        "demo", repo.isDemo(),
                         "dbLabel", repo.getStorageModeLabel()
                 ));
                 return;
@@ -254,6 +276,9 @@ public final class GymsyncServer {
             }
 
             sendError(ex, 404, "Endpoint not found: " + path);
+        } catch (UncheckedIOException failure) {
+            System.err.println(failure.getCause());
+            sendError(ex, 503, "Save failed. Check disk space and permissions before retrying.");
         } catch (IllegalArgumentException e) {
             sendError(ex, 400, e.getMessage());
         } catch (Exception e) {
@@ -361,7 +386,7 @@ public final class GymsyncServer {
             activeSessions.remove(prevToken);
         }
         String sessionToken = generateSessionToken();
-        activeSessions.put(sessionToken, new SessionRecord(auth.userId, now));
+        activeSessions.put(sessionToken, new SessionRecord(auth.userId, System.currentTimeMillis()));
         setSessionCookie(ex, sessionToken);
         sendJson(ex, 200, obj("user", userJson(auth)));
     }
@@ -1599,6 +1624,10 @@ public final class GymsyncServer {
     private String validateOperator(Map<String, String> b, boolean isNew, int excludeId) {
         String coreErr = validateAccountCore(b, isNew, excludeId);
         if (coreErr != null) return coreErr;
+        String password = b.getOrDefault("password", "").trim();
+        if ((isNew || !password.isEmpty()) && password.length() < 12) {
+            return "Operator passwords must be at least 12 characters.";
+        }
         if (normalizeOperatorRole(b.getOrDefault("role", "Staff")) == null) {
             return "Operator role must be Admin or Staff.";
         }

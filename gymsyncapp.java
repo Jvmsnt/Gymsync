@@ -14,7 +14,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
+import java.nio.channels.FileChannel;
+import java.util.function.Supplier;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -79,6 +80,13 @@ public final class gymsyncapp extends JFrame {
         super("GymSync - Fitness & Membership App");
         this.repo = new DataRepository();
         this.repo.initializeDatabase();
+        Thread.currentThread().setUncaughtExceptionHandler((thread, error) -> {
+            error.printStackTrace();
+            JOptionPane.showMessageDialog(this, error instanceof UncheckedIOException
+                    ? "Save failed. Check disk space and permissions. Reopen GymSync before continuing."
+                    : "Operation failed. See the application log.", "GymSync", JOptionPane.ERROR_MESSAGE);
+            if (error instanceof UncheckedIOException) System.exit(1);
+        });
 
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1280, 820);
@@ -339,7 +347,7 @@ public final class gymsyncapp extends JFrame {
 
     public static class SecurityUtil {
         private static final String PBKDF2_PREFIX = "pbkdf2$";
-        private static final int PBKDF2_ITERATIONS = 65536;
+        private static final int PBKDF2_ITERATIONS = 600_000;
         private static final int PBKDF2_KEY_BITS = 256;
         private static final int PBKDF2_SALT_BYTES = 16;
         private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -395,7 +403,9 @@ public final class gymsyncapp extends JFrame {
         }
 
         public static boolean needsRehash(String storedHash) {
-            return storedHash == null || !storedHash.startsWith(PBKDF2_PREFIX);
+            if (storedHash == null || !storedHash.startsWith(PBKDF2_PREFIX)) return true;
+            String[] fields = storedHash.split("\\$");
+            return fields.length == 4 && Integer.parseInt(fields[1]) < PBKDF2_ITERATIONS;
         }
 
         public static java.net.URI validateExternalMediaUri(String rawUrl) {
@@ -630,7 +640,7 @@ public final class gymsyncapp extends JFrame {
 
     // 3. Data repository
 
-    public static class DataRepository {
+    public static class DataRepository implements AutoCloseable {
         private static String getConfig(String propKey, String envKey, String defaultVal) {
             String val = System.getProperty(propKey);
             if (val != null && !val.trim().isEmpty()) return val.trim();
@@ -639,33 +649,49 @@ public final class gymsyncapp extends JFrame {
             return defaultVal;
         }
 
-        private static final String JDBC_URL = getConfig("gymsync.db.url", "GYMSYNC_DB_URL", "jdbc:sqlite:gymsync.db");
+        private final String jdbcUrl;
         private static final String JDBC_USER = getConfig("gymsync.db.user", "GYMSYNC_DB_USER", "");
         private static final String JDBC_PASS = getConfig("gymsync.db.password", "GYMSYNC_DB_PASSWORD", "");
         private final Path localStorePath;
         private boolean jdbcAvailable = false;
 
+        private FileChannel storeLock;
+        private final boolean demo;
+        private boolean storageFailed;
+
         public DataRepository() {
-            String storeCfg = getConfig("gymsync.store.file", "GYMSYNC_STORE_FILE", "gymsync.dat");
-            if ("memory".equalsIgnoreCase(storeCfg) || "none".equalsIgnoreCase(storeCfg)) {
-                this.localStorePath = null;
-            } else {
-                this.localStorePath = Paths.get(storeCfg).toAbsolutePath().normalize();
-            }
+            this(getConfig("gymsync.store.file", "GYMSYNC_STORE_FILE", ""),
+                    getConfig("gymsync.db.url", "GYMSYNC_DB_URL", ""));
         }
 
-        private static boolean isMySqlUrl() {
-            return JDBC_URL.toLowerCase(Locale.ROOT).startsWith("jdbc:mysql:");
+        DataRepository(String store, String url) {
+            demo = "memory".equalsIgnoreCase(store) || "none".equalsIgnoreCase(store);
+            // Keep pre-existing default SQLite deployments on their original backend.
+            if (store.isEmpty() && url.isEmpty() && Files.exists(Paths.get("gymsync.db"))) {
+                if (Files.exists(Paths.get("gymsync.dat"))) {
+                    throw new IllegalStateException("Both stores exist. Select GYMSYNC_DB_URL or GYMSYNC_STORE_FILE.");
+                }
+                url = "jdbc:sqlite:gymsync.db";
+            }
+            jdbcUrl = demo ? "" : url;
+            localStorePath = demo || !jdbcUrl.isEmpty() ? null
+                    : Paths.get(store.isEmpty() ? "gymsync.dat" : store).toAbsolutePath().normalize();
+        }
+
+        public boolean isDemo() { return demo; }
+
+        private boolean isMySqlUrl() {
+            return jdbcUrl.toLowerCase(Locale.ROOT).startsWith("jdbc:mysql:");
         }
 
         public boolean isMySql() {
             return isMySqlUrl();
         }
 
-        private static Connection openConnection() throws SQLException {
+        private Connection openConnection() throws SQLException {
             Connection conn = !JDBC_USER.isEmpty()
-                    ? DriverManager.getConnection(JDBC_URL, JDBC_USER, JDBC_PASS)
-                    : DriverManager.getConnection(JDBC_URL);
+                    ? DriverManager.getConnection(jdbcUrl, JDBC_USER, JDBC_PASS)
+                    : DriverManager.getConnection(jdbcUrl);
             if (!isMySqlUrl()) {
                 try (Statement st = conn.createStatement()) {
                     st.execute("PRAGMA foreign_keys = ON;");
@@ -693,40 +719,101 @@ public final class gymsyncapp extends JFrame {
         int nextReservationId = 1;
 
         public void initializeDatabase() {
-            try (Connection conn = openConnection()) {
+            initializeDatabase(DataRepository::promptAdminPassword);
+        }
+
+        void initializeDatabase(Supplier<String> initialPassword) {
+            if (demo) {
                 GymsyncDemoSeeds.seedDefaults(this);
-                jdbcAvailable = true;
-                GymsyncJdbcSchema.createTablesIfNotExist(conn, isMySqlUrl());
-                GymsyncJdbcSchema.syncIfDatabaseEmpty(conn, this);
-                GymsyncJdbcSchema.loadFromJdbc(conn, this);
                 return;
-            } catch (SQLException ex) {
-                jdbcAvailable = false;
+            }
+            try {
                 if (localStorePath != null) {
-                    if (Files.isRegularFile(localStorePath)) {
-                        try {
-                            if (Files.size(localStorePath) > 0) {
-                                loadFromLocalStore(localStorePath);
-                                System.err.println("[DataRepository] JDBC unavailable; loaded local store from " + localStorePath);
-                                return;
-                            }
-                        } catch (IOException | RuntimeException loadEx) {
-                            System.err.println("[DataRepository] Warning: could not read local store (" + loadEx.getMessage()
-                                    + "); re-seeding defaults.");
-                        }
+                    storeLock = GymsyncLocalStore.lock(localStorePath);
+                    if (!Files.notExists(localStorePath)) GymsyncLocalStore.load(localStorePath, this);
+                } else {
+                    try (Connection conn = openConnection()) {
+                        GymsyncJdbcSchema.createTablesIfNotExist(conn, isMySqlUrl());
+                        GymsyncJdbcSchema.loadFromJdbc(conn, this);
+                        jdbcAvailable = true;
                     }
-                    GymsyncDemoSeeds.seedDefaults(this);
-                    try {
-                        saveToLocalStore();
-                        System.err.println("[DataRepository] JDBC unavailable; persisting data locally to " + localStorePath);
-                    } catch (RuntimeException saveEx) {
-                        System.err.println("[DataRepository] Warning: failed to initialize local store: " + saveEx.getMessage());
+                }
+                if (users.isEmpty()) {
+                    User admin = new User();
+                    admin.username = "admin";
+                    admin.role = "Admin";
+                    admin.firstName = "Gym";
+                    admin.lastName = "Administrator";
+                    admin.contactNo = "";
+                    String password = initialPassword.get();
+                    validateSetupPassword(password);
+                    boolean needsLibrary = exercises.isEmpty();
+                    if (needsLibrary) GymsyncDemoSeeds.seedExercises(this);
+                    if (jdbcAvailable) {
+                        admin.userId = nextUserId++;
+                        admin.dateRegistered = LocalDate.now();
+                        admin.passwordHash = SecurityUtil.hashPassword(password);
+                        users.add(admin);
+                        try (Connection conn = openConnection()) {
+                            GymsyncJdbcSchema.initializeRoster(conn, admin, needsLibrary ? exercises : List.of());
+                            GymsyncJdbcSchema.loadFromJdbc(conn, this);
+                        }
+                    } else {
+                        saveUser(admin, password);
                     }
                 } else {
-                    GymsyncDemoSeeds.seedDefaults(this);
-                    String msg = ex.getMessage();
-                    System.err.println("[DataRepository] Warning: JDBC unavailable (" + (msg != null ? msg : "connection failed")
-                            + "). Running in ephemeral in-memory mode — changes will not persist across restarts.");
+                    // Replace the original demo administrator password on first upgrade.
+                    for (User user : users) {
+                        if ("Admin".equalsIgnoreCase(user.role) && "admin".equalsIgnoreCase(user.username)
+                                && SecurityUtil.verifyPassword("admin123", user.passwordHash)) {
+                            String password = initialPassword.get();
+                            validateSetupPassword(password);
+                            saveUser(user, password);
+                        }
+                    }
+                }
+            } catch (IOException | SQLException failure) {
+                close();
+                throw new IllegalStateException("Could not open GymSync storage. Check the selected store and restore a backup if needed.", failure);
+            } catch (RuntimeException failure) {
+                close();
+                throw failure;
+            }
+        }
+
+        private static void validateSetupPassword(String password) {
+            if (password == null || password.length() < 12 || !password.equals(password.strip())) {
+                throw new IllegalArgumentException("Use at least 12 characters with no leading or trailing spaces.");
+            }
+        }
+
+        private static String promptAdminPassword() {
+            String configured = System.getenv("GYMSYNC_INITIAL_ADMIN_PASSWORD");
+            if (configured != null) return configured;
+            String prompt = "Set a new password for admin (at least 12 characters)";
+            if (System.console() != null) {
+                char[] password = System.console().readPassword("%s: ", prompt);
+                return password == null ? null : new String(password);
+            }
+            if (GraphicsEnvironment.isHeadless() || Boolean.getBoolean("gymsync.headless")) {
+                throw new IllegalStateException("Set GYMSYNC_INITIAL_ADMIN_PASSWORD for initial setup.");
+            }
+            JPasswordField field = new JPasswordField(24);
+            int result = JOptionPane.showConfirmDialog(null, new Object[]{prompt, field},
+                    "GymSync setup", JOptionPane.OK_CANCEL_OPTION);
+            if (result != JOptionPane.OK_OPTION) throw new IllegalStateException("Setup cancelled.");
+            return new String(field.getPassword());
+        }
+
+        @Override
+        public synchronized void close() {
+            if (storeLock != null) {
+                try {
+                    storeLock.close();
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                } finally {
+                    storeLock = null;
                 }
             }
         }
@@ -751,19 +838,35 @@ public final class gymsyncapp extends JFrame {
             if (jdbcAvailable) {
                 return isMySql() ? "MySQL Live" : "SQLite Live";
             }
-            return localStorePath != null ? "Local Disk" : "Memory DB";
+            return localStorePath != null ? "Local Disk" : "Demo (memory)";
         }
+
+        boolean storageFailed() { return storageFailed; }
 
         private synchronized void saveToLocalStore() {
-            GymsyncLocalStore.save(localStorePath, this);
+            if (storageFailed || storeLock == null) throw new IllegalStateException("Local store unavailable");
+            try {
+                writeSnapshot(localStorePath);
+            } catch (IOException failure) {
+                // API calls are serialized and Swing mutations run on the event thread.
+                // Restore the last committed state before another operation can run.
+                try {
+                    GymsyncLocalStore.load(localStorePath, this);
+                } catch (IOException | RuntimeException recoveryFailure) {
+                    storageFailed = true;
+                    failure.addSuppressed(recoveryFailure);
+                }
+                throw new UncheckedIOException("Local save failed. Check disk space and permissions.", failure);
+            }
         }
 
-        private synchronized void loadFromLocalStore(Path file) throws IOException {
-            GymsyncLocalStore.load(file, this);
+        void writeSnapshot(Path file) throws IOException {
+            GymsyncLocalStore.save(file, this);
         }
 
         public User authenticate(String username, String rawPassword) {
             if (username == null || rawPassword == null) return null;
+            if (!demo && ("admin123".equals(rawPassword) || "staff123".equals(rawPassword))) return null;
             String cleanUser = username.trim();
             for (User u : users) {
                 if (u.username.equalsIgnoreCase(cleanUser)
@@ -2960,9 +3063,11 @@ public final class gymsyncapp extends JFrame {
         formBox.add(Box.createVerticalStrut(20));
         formBox.add(loginBtn);
         formBox.add(Box.createVerticalStrut(24));
-        formBox.add(quickLbl);
-        formBox.add(Box.createVerticalStrut(8));
-        formBox.add(demoBtns);
+        if (repo.isDemo()) {
+            formBox.add(quickLbl);
+            formBox.add(Box.createVerticalStrut(8));
+            formBox.add(demoBtns);
+        }
 
         rightWrap.add(formBox);
 
@@ -3918,7 +4023,7 @@ public final class gymsyncapp extends JFrame {
 
             Object[] fields = {
                     "Username *:", tfUser,
-                    "Password (min 4 chars) *:", pfPass,
+                    "Password (min 12 chars) *:", pfPass,
                     "Role *:", cbRole,
                     "First Name *:", tfFirst,
                     "Last Name *:", tfLast,
@@ -3935,8 +4040,8 @@ public final class gymsyncapp extends JFrame {
                     JOptionPane.showMessageDialog(this, "Username, First Name, Last Name, and Contact No. are required.");
                     return;
                 }
-                if (pw.length() < 4) {
-                    JOptionPane.showMessageDialog(this, "Password must be at least 4 characters.");
+                if (pw.length() < 12) {
+                    JOptionPane.showMessageDialog(this, "Password must be at least 12 characters.");
                     return;
                 }
                 if (repo.usernameExists(un, 0)) {

@@ -1,6 +1,8 @@
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -45,12 +47,25 @@ final class GymsyncLocalStore {
         return (raw == null || raw.isEmpty()) ? null : LocalDate.parse(raw);
     }
 
-    static void save(Path localStorePath, gymsyncapp.DataRepository repo) {
-        if (localStorePath == null) return;
+    static FileChannel lock(Path file) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path lockFile = file.resolveSibling(file.getFileName() + ".lock");
+        FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         try {
-            Path parent = localStorePath.getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Path tmp = localStorePath.resolveSibling(localStorePath.getFileName().toString() + ".tmp");
+            if (channel.tryLock() != null) return channel;
+        } catch (OverlappingFileLockException busy) {
+            // A second repository in this JVM already owns the lock.
+        } catch (IOException failure) {
+            channel.close();
+            throw failure;
+        }
+        channel.close();
+        throw new IOException("Another GymSync instance is using " + file);
+    }
+
+    static void save(Path localStorePath, gymsyncapp.DataRepository repo) throws IOException {
+        Path tmp = Files.createTempFile(localStorePath.getParent(), ".gymsync-", ".tmp");
+        try {
             try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
                 writeStr(out, STORE_MAGIC);
                 out.writeInt(STORE_VERSION);
@@ -167,10 +182,16 @@ final class GymsyncLocalStore {
                     }
                 }
             }
-            Files.move(tmp, localStorePath, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException ioEx) {
-            System.err.println("[DataRepository] Failed to save local store: " + ioEx.getMessage());
+            Files.move(tmp, localStorePath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
         }
+    }
+
+    private static int readCount(DataInputStream in) throws IOException {
+        int count = in.readInt();
+        if (count < 0) throw new IOException("Invalid record count in local store");
+        return count;
     }
 
     static void load(Path file, gymsyncapp.DataRepository repo) throws IOException {
@@ -191,7 +212,7 @@ final class GymsyncLocalStore {
                 throw new IOException("Unsupported local store format");
             }
 
-            int uCount = in.readInt();
+            int uCount = readCount(in);
             for (int i = 0; i < uCount; i++) {
                 gymsyncapp.User u = new gymsyncapp.User();
                 u.userId = in.readInt();
@@ -215,7 +236,7 @@ final class GymsyncLocalStore {
                 maxUserId = Math.max(maxUserId, u.userId);
             }
 
-            int mCount = in.readInt();
+            int mCount = readCount(in);
             for (int i = 0; i < mCount; i++) {
                 gymsyncapp.Membership m = new gymsyncapp.Membership();
                 m.membershipId = in.readInt();
@@ -229,7 +250,7 @@ final class GymsyncLocalStore {
                 maxMemId = Math.max(maxMemId, m.membershipId);
             }
 
-            int eCount = in.readInt();
+            int eCount = readCount(in);
             for (int i = 0; i < eCount; i++) {
                 gymsyncapp.Exercise ex = new gymsyncapp.Exercise();
                 ex.exerciseId = in.readInt();
@@ -243,7 +264,7 @@ final class GymsyncLocalStore {
                 maxExId = Math.max(maxExId, ex.exerciseId);
             }
 
-            int pCount = in.readInt();
+            int pCount = readCount(in);
             for (int i = 0; i < pCount; i++) {
                 gymsyncapp.WorkoutPlan wp = new gymsyncapp.WorkoutPlan();
                 wp.workoutPlanId = in.readInt();
@@ -251,7 +272,7 @@ final class GymsyncLocalStore {
                 wp.planType = readStr(in);
                 wp.goal = readStr(in);
                 wp.dateCreated = readDate(in);
-                int peCount = in.readInt();
+                int peCount = readCount(in);
                 for (int j = 0; j < peCount; j++) {
                     gymsyncapp.WorkoutPlanExercise wpe = new gymsyncapp.WorkoutPlanExercise();
                     wpe.id = in.readInt();
@@ -270,7 +291,7 @@ final class GymsyncLocalStore {
                 maxPlanId = Math.max(maxPlanId, wp.workoutPlanId);
             }
 
-            int wCount = in.readInt();
+            int wCount = readCount(in);
             for (int i = 0; i < wCount; i++) {
                 gymsyncapp.WalkInVisit w = new gymsyncapp.WalkInVisit();
                 w.walkinId = in.readInt();
@@ -289,7 +310,7 @@ final class GymsyncLocalStore {
                 maxWalkInId = Math.max(maxWalkInId, w.walkinId);
             }
 
-            int cCount = in.readInt();
+            int cCount = readCount(in);
             for (int i = 0; i < cCount; i++) {
                 gymsyncapp.MemberCheckIn ci = new gymsyncapp.MemberCheckIn();
                 ci.checkinId = in.readInt();
@@ -301,7 +322,7 @@ final class GymsyncLocalStore {
                 ci.workoutPlanId = in.readInt();
                 ci.planGoal = readStr(in);
                 ci.splitDayLabel = readStr(in);
-                int rCount = in.readInt();
+                int rCount = readCount(in);
                 for (int j = 0; j < rCount; j++) {
                     gymsyncapp.StationReservation sr = new gymsyncapp.StationReservation();
                     sr.reservationId = in.readInt();
@@ -327,6 +348,7 @@ final class GymsyncLocalStore {
                 loadedCheckIns.add(ci);
                 maxCheckInId = Math.max(maxCheckInId, ci.checkinId);
             }
+            if (in.read() != -1) throw new IOException("Unexpected data after local snapshot");
         }
 
         repo.users.clear();

@@ -145,37 +145,19 @@ final class GymsyncJdbcSchema {
         ps.setString(17, u.dateRegistered.toString());
     }
 
-    static void syncIfDatabaseEmpty(Connection conn, gymsyncapp.DataRepository repo) throws SQLException {
-        try (Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM User")) {
-            if (rs.next() && rs.getInt(1) > 0) return;
-        }
+    static void initializeRoster(Connection conn, gymsyncapp.User admin,
+                                 List<gymsyncapp.Exercise> newExercises) throws SQLException {
         boolean prevAutoCommit = conn.getAutoCommit();
         conn.setAutoCommit(false);
         try {
-            for (gymsyncapp.User u : repo.users) {
-                try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO User (user_id, username, password_hash, role, first_name, last_name, " +
-                                "contact_no, birthdate, gender, address, emergency_contact_name, emergency_contact_no, " +
-                                "fitness_level, discount_type, discount_id_no, fitness_goal, date_registered) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
-                    bindUserInsert(ps, u);
-                    ps.executeUpdate();
-                }
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO User (user_id, username, password_hash, role, first_name, last_name, " +
+                            "contact_no, birthdate, gender, address, emergency_contact_name, emergency_contact_no, " +
+                            "fitness_level, discount_type, discount_id_no, fitness_goal, date_registered) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
+                bindUserInsert(ps, admin);
+                ps.executeUpdate();
             }
-            for (gymsyncapp.Membership m : repo.memberships) {
-                try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO Membership (membership_id, user_id, discount_type, discount_id_no, fee_paid, start_date, end_date) VALUES (?,?,?,?,?,?,?)")) {
-                    ps.setInt(1, m.membershipId);
-                    ps.setInt(2, m.userId);
-                    ps.setString(3, m.discountType != null ? m.discountType : "Regular");
-                    ps.setString(4, m.discountIdNo);
-                    ps.setDouble(5, m.feePaid);
-                    ps.setString(6, m.startDate.toString());
-                    ps.setString(7, m.endDate.toString());
-                    ps.executeUpdate();
-                }
-            }
-            for (gymsyncapp.Exercise ex : repo.exercises) {
+            for (gymsyncapp.Exercise ex : newExercises) {
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO Exercise (exercise_id, name, muscle_group, difficulty, equipment, description) VALUES (?,?,?,?,?,?)")) {
                     ps.setInt(1, ex.exerciseId);
@@ -185,79 +167,6 @@ final class GymsyncJdbcSchema {
                     ps.setString(5, ex.equipment);
                     ps.setString(6, ex.description);
                     ps.executeUpdate();
-                }
-            }
-            for (gymsyncapp.WorkoutPlan wp : repo.workoutPlans) {
-                try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO WorkoutPlan (workout_plan_id, user_id, plan_type, goal, date_created) VALUES (?,?,?,?,?)")) {
-                    ps.setInt(1, wp.workoutPlanId);
-                    ps.setInt(2, wp.userId);
-                    ps.setString(3, wp.planType);
-                    ps.setString(4, wp.goal);
-                    ps.setString(5, wp.dateCreated.toString());
-                    ps.executeUpdate();
-                }
-                for (gymsyncapp.WorkoutPlanExercise wpe : wp.exercises) {
-                    try (PreparedStatement ps = conn.prepareStatement(
-                            "INSERT INTO WorkoutPlanExercise (id, workout_plan_id, exercise_id, day_of_week, sets, reps) VALUES (?,?,?,?,?,?)")) {
-                        ps.setInt(1, wpe.id);
-                        ps.setInt(2, wpe.workoutPlanId);
-                        ps.setInt(3, wpe.exerciseId);
-                        ps.setString(4, wpe.dayOfWeek);
-                        ps.setInt(5, wpe.sets);
-                        ps.setString(6, wpe.reps);
-                        ps.executeUpdate();
-                    }
-                }
-            }
-            for (gymsyncapp.WalkInVisit w : repo.walkIns) {
-                try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO WalkInVisit (walkin_id, full_name, contact_no, discount_type, discount_id_no, fee_paid, visit_date, time_in, time_out, notes, upgraded_user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)")) {
-                    ps.setInt(1, w.walkinId);
-                    ps.setString(2, w.fullName);
-                    ps.setString(3, w.contactNo);
-                    ps.setString(4, w.discountType != null ? w.discountType : "Regular");
-                    ps.setString(5, w.discountIdNo);
-                    ps.setDouble(6, w.feePaid);
-                    ps.setString(7, w.visitDate.toString());
-                    ps.setString(8, w.timeIn);
-                    ps.setString(9, w.timeOut);
-                    ps.setString(10, w.notes);
-                    if (w.upgradedUserId != null) ps.setInt(11, w.upgradedUserId);
-                    else ps.setNull(11, Types.INTEGER);
-                    ps.executeUpdate();
-                }
-            }
-            for (gymsyncapp.MemberCheckIn ci : repo.memberCheckIns) {
-                try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO MemberCheckIn (checkin_id, user_id, visit_date, time_in, time_out, workout_plan_id, plan_goal, split_day_label) VALUES (?,?,?,?,?,?,?,?)")) {
-                    ps.setInt(1, ci.checkinId);
-                    ps.setInt(2, ci.userId);
-                    ps.setString(3, ci.visitDate.toString());
-                    ps.setString(4, ci.timeIn);
-                    ps.setString(5, ci.timeOut);
-                    ps.setInt(6, ci.workoutPlanId);
-                    ps.setString(7, ci.planGoal);
-                    ps.setString(8, ci.splitDayLabel);
-                    ps.executeUpdate();
-                }
-                for (gymsyncapp.StationReservation sr : ci.reservations) {
-                    try (PreparedStatement ps = conn.prepareStatement(
-                            "INSERT INTO StationReservation (reservation_id, checkin_id, user_id, exercise_id, station_name, sets, reps, visit_date, start_minute, end_minute, slot_order, rotated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")) {
-                        ps.setInt(1, sr.reservationId);
-                        ps.setInt(2, sr.checkinId);
-                        ps.setInt(3, sr.userId);
-                        ps.setInt(4, sr.exerciseId);
-                        ps.setString(5, sr.stationName);
-                        ps.setInt(6, sr.sets);
-                        ps.setString(7, sr.reps);
-                        ps.setString(8, sr.visitDate.toString());
-                        ps.setInt(9, sr.startMinute);
-                        ps.setInt(10, sr.endMinute);
-                        ps.setInt(11, sr.slotOrder);
-                        ps.setInt(12, sr.rotated ? 1 : 0);
-                        ps.executeUpdate();
-                    }
                 }
             }
             conn.commit();

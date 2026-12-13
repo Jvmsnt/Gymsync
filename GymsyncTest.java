@@ -1,5 +1,6 @@
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.CookieManager;
@@ -388,11 +389,9 @@ public final class GymsyncTest {
     private static void testLocalDiskPersistenceAcrossRestarts() throws Exception {
         Path tempDir = Files.createTempDirectory("gymsync-persist-test");
         Path storeFile = tempDir.resolve("gymsync.dat");
-        String prev = System.getProperty("gymsync.store.file");
-        System.setProperty("gymsync.store.file", storeFile.toString());
         try {
-            gymsyncapp.DataRepository repo1 = new gymsyncapp.DataRepository();
-            repo1.initializeDatabase();
+            gymsyncapp.DataRepository repo1 = new gymsyncapp.DataRepository(storeFile.toString(), "");
+            repo1.initializeDatabase(() -> "FirstPass123!");
 
             LocalDate today = LocalDate.now();
             String todayDay = today.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.US);
@@ -412,7 +411,8 @@ public final class GymsyncTest {
             gymsyncapp.MemberCheckIn ci1 = repo1.checkInMemberAndReserveStations(member.userId);
             assertTrue(Files.isRegularFile(storeFile), "Local persistence file must be created at " + storeFile);
 
-            gymsyncapp.DataRepository repo2 = new gymsyncapp.DataRepository();
+            repo1.close();
+            gymsyncapp.DataRepository repo2 = new gymsyncapp.DataRepository(storeFile.toString(), "");
             repo2.initializeDatabase();
 
             gymsyncapp.User reloaded = repo2.authenticate("persist_member", "Pass1234!");
@@ -428,14 +428,65 @@ public final class GymsyncTest {
             gymsyncapp.MemberCheckIn reloadedCi = repo2.getMemberCheckInById(ci1.checkinId);
             assertTrue(reloadedCi != null && !reloadedCi.reservations.isEmpty(),
                     "Persisted floor check-in and station reservations must survive reload");
+            repo2.close();
         } finally {
-            if (prev == null) System.clearProperty("gymsync.store.file");
-            else System.setProperty("gymsync.store.file", prev);
             try (var walk = Files.walk(tempDir)) {
                 walk.sorted(Comparator.reverseOrder()).forEach(p -> {
                     try { Files.deleteIfExists(p); } catch (IOException ignored) {}
                 });
             }
+        }
+    }
+
+    private static void testStorageFailureAndIsolation() throws Exception {
+        Path dir = Files.createTempDirectory("gymsync-store");
+        Path file = dir.resolve("test.dat");
+        String path = file.toString();
+        try {
+            try (var repo = new gymsyncapp.DataRepository(path, "")) {
+                repo.initializeDatabase(() -> "NewOperator123!");
+                assertTrue(repo.getMembers().isEmpty(), "Persistent setup excludes demo members");
+                assertTrue(repo.authenticate("admin", "NewOperator123!") != null, "Initial admin sign-in");
+                assertTrue(repo.authenticate("admin", "admin123") == null, "Demo login disabled");
+                try (var other = new gymsyncapp.DataRepository(path, "")) {
+                    other.initializeDatabase();
+                    throw new AssertionError("Second writer was allowed");
+                } catch (IllegalStateException expected) {
+                    assertTrue(expected.getCause() instanceof IOException, "Expected local lock conflict");
+                }
+            }
+            byte[] original = Files.readAllBytes(file);
+            try (var repo = new gymsyncapp.DataRepository(path, "") {
+                @Override void writeSnapshot(Path target) throws IOException {
+                    throw new IOException("Simulated disk failure");
+                }
+            }) {
+                repo.initializeDatabase();
+                try {
+                    repo.addWalkIn("Unsaved Guest", "", "Regular", "", 100, "");
+                    throw new AssertionError("Failed write reported success");
+                } catch (UncheckedIOException expected) {
+                    assertTrue(repo.getWalkIns().isEmpty(), "Failed write must be rolled back");
+                }
+            }
+            assertTrue(java.util.Arrays.equals(original, Files.readAllBytes(file)), "Original snapshot preserved");
+            Files.writeString(file, "corrupt");
+            try (var broken = new gymsyncapp.DataRepository(path, "")) {
+                broken.initializeDatabase();
+                throw new AssertionError("Corrupt snapshot accepted");
+            } catch (IllegalStateException expected) {
+                assertEquals("corrupt", Files.readString(file), "Corrupt snapshot preserved");
+            }
+            try (var unavailable = new gymsyncapp.DataRepository(path, "jdbc:unavailable:demo")) {
+                unavailable.initializeDatabase();
+                throw new AssertionError("Unavailable JDBC connection silently fell back");
+            } catch (IllegalStateException expected) {
+                assertTrue(expected.getCause() instanceof java.sql.SQLException, "Expected a JDBC failure");
+            }
+        } finally {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(dir.resolve("test.dat.lock"));
+            Files.deleteIfExists(dir);
         }
     }
 
@@ -570,7 +621,7 @@ public final class GymsyncTest {
                         "{\"username\":\"admin\",\"password\":\"admin123\"}").statusCode(), "Admin login succeeds");
 
                 HttpResponse<String> rotate = req(admin, baseUrl, "PUT", "/api/staff/2",
-                        "{\"username\":\"staff\",\"role\":\"Staff\",\"firstName\":\"Christian\",\"lastName\":\"Teston\",\"contactNo\":\"0918-555-0102\",\"password\":\"staffNew456\"}");
+                        "{\"username\":\"staff\",\"role\":\"Staff\",\"firstName\":\"Christian\",\"lastName\":\"Teston\",\"contactNo\":\"0918-555-0102\",\"password\":\"staffNew456!\"}");
                 assertEquals(200, rotate.statusCode(), "Admin password update succeeds");
 
                 HttpResponse<String> staleCheck = req(staff, baseUrl, "GET", "/api/me", null);
@@ -579,12 +630,13 @@ public final class GymsyncTest {
 
                 HttpClient staffNew = newCookieClient();
                 assertEquals(200, req(staffNew, baseUrl, "POST", "/api/login",
-                        "{\"username\":\"staff\",\"password\":\"staffNew456\"}").statusCode(), "New password login succeeds");
+                        "{\"username\":\"staff\",\"password\":\"staffNew456!\"}").statusCode(), "New password login succeeds");
             });
         }
     }
 
     public static void main(String[] args) throws Exception {
+        System.setProperty("gymsync.store.file", "memory");
         runTest("testRateNormalizationAndFees", GymsyncTest::testRateNormalizationAndFees);
         runTest("testRenewalDateCalculation", GymsyncTest::testRenewalDateCalculation);
         runTest("testRuleBasedWorkoutGeneration", GymsyncTest::testRuleBasedWorkoutGeneration);
@@ -594,6 +646,7 @@ public final class GymsyncTest {
         runTest("testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256", GymsyncTest::testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256);
         runTest("testLocalDiskPersistenceAcrossRestarts", GymsyncTest::testLocalDiskPersistenceAcrossRestarts);
 
+        runTest("testStorageFailureAndIsolation", GymsyncTest::testStorageFailureAndIsolation);
         runHttpSuite();
 
         runTest("testSessionIdleExpiration", () -> {

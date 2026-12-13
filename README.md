@@ -16,31 +16,29 @@ GymSync is a front-desk gym operations, membership, and workout-planning console
 ./test.sh
 
 # Optional: launch the legacy Java Swing desktop UI
-javac -encoding UTF-8 -d build -cp "lib/*" GymsyncServer.java gymsyncapp.java
+mkdir -p build
+javac --release 17 -encoding UTF-8 -d build -cp "lib/*" *.java
 java -Dfile.encoding=UTF-8 -cp "build:lib/*" gymsyncapp --swing
 ```
 
 ### Windows
 Double-click `run.bat` (requires JDK 17+ on `PATH`), or use the portable `.zip` / runnable `.jar` built by `build-release.ps1`.
 
-## Demo Operator Accounts
-- **Admin Desk:** `admin` / `admin123`
-- **Staff Desk:** `staff` / `staff123`
+## First launch and storage
 
-Member accounts (e.g., `carlos_m` / `member123`) are roster-only and blocked from operator sign-in.
+Choose a password of at least 12 characters for **admin** in the terminal or desktop dialog. For unattended setup supply GYMSYNC_INITIAL_ADMIN_PASSWORD through the process environment for the first launch only. Existing installations using the original demo admin password also prompt for a replacement. The original demo operator passwords are disabled in persistent mode. Reset the staff password under Staff & Accounts.
 
-## Optional Persistent Database Setup (MySQL / SQLite)
-By default, if no JDBC driver JAR is present in `lib/`, GymSync persists all changes automatically to a local `gymsync.dat` file (configurable via `-Dgymsync.store.file=<path>`, or `-Dgymsync.store.file=memory` for ephemeral demo mode). To use MySQL or SQLite instead:
+- Local mode stores the roster and exercise library in gymsync.dat in the working directory. Set GYMSYNC_STORE_FILE or -Dgymsync.store.file=<path> to choose a file. Run one instance per file. Back it up before upgrading. If loading fails, check the configured path and restore a good backup.
+- For SQLite or MySQL put the driver and its dependencies in lib/ and set GYMSYNC_DB_URL (for example jdbc:sqlite:gymsync.db or jdbc:mysql://127.0.0.1:3306/gymsync). Set GYMSYNC_DB_USER and GYMSYNC_DB_PASSWORD for MySQL. The equivalent JVM properties are gymsync.db.url, gymsync.db.user and gymsync.db.password.
+- For MySQL create the database first. [The optional MySQL schema](gymsync_database_schema_and_seed.sql) creates missing tables with indexes and refreshes the reporting view. It preserves existing rows and leaves account setup to the application.
+- An explicit JDBC URL selects JDBC. With no settings, an existing gymsync.db selects SQLite. If both default files exist, choose one explicitly. A connection failure stops startup. Switching backends does not migrate records.
 
-1. Import [gymsync_database_schema_and_seed.sql](gymsync_database_schema_and_seed.sql) into MySQL 8.0+ (or point to a SQLite file).
-2. Place the corresponding JDBC driver JAR (`mysql-connector-j-*.jar` or `sqlite-jdbc-*.jar`) into `lib/`.
-3. Configure connection environment variables (or JVM `-Dgymsync.db.*` properties) before launching:
-   - `GYMSYNC_DB_URL` (e.g., `jdbc:mysql://127.0.0.1:3306/gymsync` or `jdbc:sqlite:gymsync.db`)
-   - `GYMSYNC_DB_USER`
-   - `GYMSYNC_DB_PASSWORD`
+## Disposable demo
+
+Set GYMSYNC_STORE_FILE=memory (or -Dgymsync.store.file=memory) to start with sample operators, members and visits. This mode takes precedence over JDBC and discards changes at exit. On Linux or macOS run **GYMSYNC_STORE_FILE=memory ./run.sh**. On Windows run **set GYMSYNC_STORE_FILE=memory** in Command Prompt before run.bat. Login shortcuts are available in demo mode.
 
 ## Rebuilding the Web Frontend
-The server serves static assets from `frontend/dist/` (or `/dist` embedded in a release JAR). When modifying `frontend/src/`, rebuild with Node.js:
+The server serves static assets from `frontend/dist/` (or `/dist` embedded in a release JAR). When modifying `frontend/src/`, rebuild with Node.js 22 and commit the resulting frontend/dist files:
 
 ```bash
 npm --prefix frontend ci

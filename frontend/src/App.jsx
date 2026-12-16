@@ -285,7 +285,7 @@ export default function App() {
             </div>
 
             {/* Quick search */}
-            <button
+            <button type="button"
               onClick={() => setCmdOpen(true)}
               className="w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 h-10 text-xs text-muted-foreground hover:border-input hover:text-foreground transition-colors cursor-pointer"
             >
@@ -310,7 +310,7 @@ export default function App() {
                       const Icon = item.icon
                       const active = activeTab === item.id
                       return (
-                        <button
+                        <button type="button"
                           key={item.id}
                           onClick={() => setActiveTab(item.id)}
                           className={cn(

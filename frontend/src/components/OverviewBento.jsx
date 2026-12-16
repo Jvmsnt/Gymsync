@@ -104,7 +104,7 @@ export function OverviewBento({
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {checkInStats && (
-              <button
+              <button type="button"
                 onClick={() => onNavigate('checkin')}
                 className="inline-flex items-center gap-2 rounded-full border border-[#22C55E]/40 bg-[#22C55E]/15 px-3.5 py-1.5 font-mono text-xs font-semibold text-[#22C55E] hover:bg-[#22C55E]/25 transition-colors cursor-pointer"
               >
@@ -114,7 +114,7 @@ export function OverviewBento({
               </button>
             )}
             {walkInStats && (
-              <button
+              <button type="button"
                 onClick={() => onNavigate('walkins')}
                 className="inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-3.5 py-1.5 font-mono text-xs font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/25 transition-colors cursor-pointer"
               >
@@ -454,7 +454,7 @@ export function OverviewBento({
                   Urgent renewals &amp; instant member lookup
                 </CardDescription>
               </div>
-              <button
+              <button type="button"
                 onClick={() => onNavigate('radar')}
                 className={cn(
                   'shrink-0 inline-flex items-center gap-2 rounded-full px-3 py-1 font-mono text-xs font-semibold cursor-pointer transition-opacity hover:opacity-85',

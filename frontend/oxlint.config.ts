@@ -9,7 +9,6 @@ export default defineConfig({
     'typescript/no-floating-promises': 'off',
     'typescript/use-unknown-in-catch-callback-variable': 'off',
     'react-hooks/exhaustive-deps': 'off',
-    'react/button-has-type': 'off',
     'react/purity': 'off',
     'react/set-state-in-effect': 'off',
   },

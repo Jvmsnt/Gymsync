@@ -26,7 +26,9 @@ Double-click `run.bat` (requires JDK 17+ on `PATH`), or use the portable `.zip` 
 
 ## First launch and storage
 
-Choose a password of at least 12 characters for **admin** in the terminal or desktop dialog. For unattended setup supply GYMSYNC_INITIAL_ADMIN_PASSWORD through the process environment for the first launch only. Existing installations using the original demo admin password also prompt for a replacement. The original demo operator passwords are disabled in persistent mode. Reset the staff password under Staff & Accounts.
+In the window GymSync opens, enter and confirm a password of at least 12 characters with no spaces at either end. Choose **Save & Open Desk Console**. On later launches, sign in as **admin** with that password. If you close setup before saving, restart GymSync to open a new setup window.
+
+For headless or unattended setup, supply `GYMSYNC_INITIAL_ADMIN_PASSWORD` through the process environment for the first launch only. The optional Swing client uses a desktop dialog. Existing installations using the original demo admin password also prompt for a replacement. The original demo operator passwords are disabled in persistent mode. Reset the staff password under Staff & Accounts.
 
 - Local mode stores the roster and exercise library in gymsync.dat in the working directory. Set GYMSYNC_STORE_FILE or -Dgymsync.store.file=<path> to choose a file. Run one instance per file. Back it up before upgrading. If loading fails, check the configured path and restore a good backup.
 - For SQLite or MySQL put the driver and its dependencies in lib/ and set GYMSYNC_DB_URL (for example jdbc:sqlite:gymsync.db or jdbc:mysql://127.0.0.1:3306/gymsync). Set GYMSYNC_DB_USER and GYMSYNC_DB_PASSWORD for MySQL. The equivalent JVM properties are gymsync.db.url, gymsync.db.user and gymsync.db.password.

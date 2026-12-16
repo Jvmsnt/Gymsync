@@ -51,15 +51,10 @@ export default function App() {
   }, [dark])
 
   useEffect(() => {
-    api('/api/health').then(setHealth).catch(() => {})
-    api('/api/me')
-      .then((res) => {
-        if (res?.user) {
-          setUser(res.user)
-        }
-      })
-      .catch(() => {})
-      .finally(() => setAuthChecked(true))
+    void Promise.allSettled([
+      api('/api/health').then(setHealth),
+      api('/api/me').then(({ user }) => setUser(user)),
+    ]).then(() => setAuthChecked(true))
   }, [])
 
   if (!user) {
@@ -74,6 +69,7 @@ export default function App() {
           health={health}
           onToggleDark={() => setDark(!dark)}
           onSuccess={(authUser) => {
+            setHealth(current => ({ ...current, setupRequired: false }))
             setUser(authUser)
             toast.success(`Signed in as ${authUser.fullName}`)
           }}

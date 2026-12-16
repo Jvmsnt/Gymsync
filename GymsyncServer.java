@@ -110,10 +110,22 @@ public final class GymsyncServer {
         }
     }
 
+    private String setupToken;
+
     public GymsyncServer() {
-        this.repo = new DataRepository();
+        this(new DataRepository(), System.getenv("GYMSYNC_INITIAL_ADMIN_PASSWORD") == null
+                && !Boolean.getBoolean("gymsync.headless"));
+    }
+
+    GymsyncServer(DataRepository repo, boolean interactive) {
+        this.repo = repo;
         this.responses = new ApiResponses(repo);
-        this.repo.initializeDatabase();
+        if (interactive) {
+            repo.openForSetup();
+            if (repo.needsSetup()) setupToken = generateSessionToken();
+        } else {
+            repo.initializeDatabase();
+        }
     }
 
     public static final class RunningServer implements AutoCloseable {
@@ -137,6 +149,10 @@ public final class GymsyncServer {
             return "http://127.0.0.1:" + port;
         }
 
+        String launchUrl() {
+            return app.setupToken == null ? baseUrl() : baseUrl() + "/#setup=" + app.setupToken;
+        }
+
         @Override
         public void close() {
             server.stop(0);
@@ -146,6 +162,11 @@ public final class GymsyncServer {
     }
 
     public static RunningServer startServer(int preferredPort, boolean fallbackOnBusy) throws IOException {
+        return startServer(preferredPort, fallbackOnBusy, GymsyncServer::new);
+    }
+
+    static RunningServer startServer(int preferredPort, boolean fallbackOnBusy,
+                                     java.util.function.Supplier<GymsyncServer> createApp) throws IOException {
         HttpServer boundServer;
         try {
             boundServer = HttpServer.create(new InetSocketAddress("127.0.0.1", preferredPort), 0);
@@ -155,7 +176,7 @@ public final class GymsyncServer {
         }
         GymsyncServer app;
         try {
-            app = new GymsyncServer();
+            app = createApp.get();
         } catch (RuntimeException failure) {
             boundServer.stop(0);
             throw failure;
@@ -193,7 +214,7 @@ public final class GymsyncServer {
         }
 
         long startedAt = System.nanoTime();
-        Process appWindow = DesktopLauncher.launchDesktopAppWindow(url);
+        Process appWindow = DesktopLauncher.launchDesktopAppWindow(running.launchUrl());
         if (appWindow != null) {
             int exitCode = appWindow.waitFor();
             long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
@@ -201,13 +222,13 @@ public final class GymsyncServer {
                 running.close();
                 System.exit(0);
             } else if (exitCode != 0) {
-                DesktopLauncher.openDefaultBrowser(url);
+                DesktopLauncher.openDefaultBrowser(running.launchUrl());
                 System.out.println(" GymSync running at " + url + " (Press Ctrl+C to stop)");
             } else {
                 System.out.println(" GymSync opened in your active browser session. Press Ctrl+C to stop.");
             }
         } else {
-            DesktopLauncher.openDefaultBrowser(url);
+            DesktopLauncher.openDefaultBrowser(running.launchUrl());
             System.out.println(" GymSync running at " + url + " (Press Ctrl+C to stop)");
         }
     }
@@ -238,8 +259,29 @@ public final class GymsyncServer {
                         "isMySql", repo.isMySql(),
                         "persistent", repo.isPersistent(),
                         "demo", repo.isDemo(),
+                        "setupRequired", repo.needsSetup(),
                         "dbLabel", repo.getStorageModeLabel()
                 ));
+                return;
+            }
+
+            if ("POST".equals(method) && "/api/setup".equals(path)) {
+                if (setupToken == null) {
+                    sendError(ex, 409, "Setup is already complete. Reload to sign in.");
+                    return;
+                }
+                Map<String, String> body = GymsyncCodec.parseFlatJson(readBody(ex));
+                if (!setupToken.equals(body.get("token"))) {
+                    sendError(ex, 403, "Use the setup window opened by GymSync.");
+                    return;
+                }
+                User admin = repo.completeSetup(body.get("password"));
+                setupToken = null;
+                startSession(ex, admin);
+                return;
+            }
+            if (repo.needsSetup()) {
+                sendError(ex, 403, "Finish administrator setup first.");
                 return;
             }
 
@@ -389,6 +431,10 @@ public final class GymsyncServer {
             return;
         }
         loginFailures.remove(rateKey);
+        startSession(ex, auth);
+    }
+
+    private void startSession(HttpExchange ex, User auth) throws IOException {
         String prevToken = extractSessionToken(ex);
         if (prevToken != null) {
             activeSessions.remove(prevToken);

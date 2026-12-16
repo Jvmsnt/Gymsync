@@ -607,6 +607,40 @@ public final class GymsyncTest {
         }
     }
 
+    private static void testFirstLaunch() throws Exception {
+        Path dir = Files.createTempDirectory("desk-setup");
+        Path store = dir.resolve("first.dat");
+        HttpClient browser = newCookieClient();
+        String password = "NewOperator123!";
+        String login = "{\"username\":\"admin\",\"password\":\"" + password + "\"}";
+        try {
+            try (GymsyncServer.RunningServer server = GymsyncServer.startServer(0, false,
+                    () -> new GymsyncServer(new DataRepository(store.toString(), ""), true))) {
+                String url = server.baseUrl();
+                String token = server.launchUrl().split("#setup=")[1];
+                String setup = "{\"token\":\"" + token + "\",\"password\":\"" + password + "\"}";
+                String health = req(browser, url, "GET", "/api/health", null).body();
+                assertTrue(health.contains("\"setupRequired\":true") && !health.contains(token), "Setup flag only");
+                assertEquals(403, req(browser, url, "POST", "/api/login", login).statusCode(), "Login waits for setup");
+                assertEquals(403, req(browser, url, "POST", "/api/setup", login).statusCode(), "Require launch token");
+                assertEquals(400, req(browser, url, "POST", "/api/setup", setup.replace(password, "short")).statusCode(), "Validate before writing");
+                assertTrue(Files.notExists(store), "No partial roster");
+                assertEquals(200, req(browser, url, "POST", "/api/setup", setup).statusCode(), "First launch");
+                assertEquals(200, req(browser, url, "GET", "/api/me", null).statusCode(), "Signed in");
+                assertEquals(409, req(browser, url, "POST", "/api/setup", setup).statusCode(), "No replay");
+            }
+            try (GymsyncServer.RunningServer server = GymsyncServer.startServer(0, false,
+                    () -> new GymsyncServer(new DataRepository(store.toString(), ""), true))) {
+                assertEquals(server.baseUrl(), server.launchUrl(), "Normal launch");
+                assertEquals(200, req(browser, server.baseUrl(), "POST", "/api/login", login).statusCode(), "Saved password");
+            }
+        } finally {
+            Files.deleteIfExists(store);
+            Files.deleteIfExists(dir.resolve("first.dat.lock"));
+            Files.deleteIfExists(dir);
+        }
+    }
+
     private static void runHttpSuite() throws Exception {
         try (GymsyncServer.RunningServer server = GymsyncServer.startServer(0, false)) {
             String baseUrl = server.baseUrl();
@@ -808,6 +842,7 @@ public final class GymsyncTest {
         runTest("testLocalDiskPersistenceAcrossRestarts", GymsyncTest::testLocalDiskPersistenceAcrossRestarts);
 
         runTest("testStorageFailureAndIsolation", GymsyncTest::testStorageFailureAndIsolation);
+        runTest("testFirstLaunch", GymsyncTest::testFirstLaunch);
         runHttpSuite();
 
         runTest("testSessionIdleExpiration", () -> {

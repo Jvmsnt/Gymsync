@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { ArrowUpRight, Clock, Cpu, Dumbbell, RefreshCw, ScanLine, UserCheck, Users } from 'lucide-react'
+import { ArrowUpRight, Cpu, Dumbbell, RefreshCw, ScanLine, UserCheck, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'

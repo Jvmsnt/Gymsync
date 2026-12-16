@@ -38,9 +38,10 @@ Choose a password of at least 12 characters for **admin** in the terminal or des
 Set GYMSYNC_STORE_FILE=memory (or -Dgymsync.store.file=memory) to start with sample operators, members and visits. This mode takes precedence over JDBC and discards changes at exit. On Linux or macOS run **GYMSYNC_STORE_FILE=memory ./run.sh**. On Windows run **set GYMSYNC_STORE_FILE=memory** in Command Prompt before run.bat. Login shortcuts are available in demo mode.
 
 ## Rebuilding the Web Frontend
-The server serves static assets from `frontend/dist/` (or `/dist` embedded in a release JAR). When modifying `frontend/src/`, rebuild with Node.js 22 and commit the resulting frontend/dist files:
+The server serves static assets from `frontend/dist/` (or `/dist` embedded in a release JAR). When modifying `frontend/src/`, rebuild with Node.js 22.18+ (22.x) or 24+ and commit the resulting frontend/dist files:
 
 ```bash
 npm --prefix frontend ci
+npm --prefix frontend run lint
 npm --prefix frontend run build
 ```

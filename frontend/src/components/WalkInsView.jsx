@@ -1,3 +1,4 @@
+import { api, postJson } from '@/lib/api'
 import React, { useMemo, useState } from 'react'
 import NumberFlow from '@number-flow/react'
 import { toast } from 'sonner'
@@ -25,18 +26,7 @@ const WALKIN_RATES = [
   { id: 'PWD', label: 'PWD (20% Off)', fee: 80, needsId: true, idLabel: 'PWD ID No. *', idPlaceholder: 'e.g., PWD-0421-883' },
 ]
 
-async function postJson(path, body) {
-  const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
-  return data
-}
-
-export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMonthly }) {
+export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgradeToMonthly }) {
   const [fullName, setFullName] = useState('')
   const [contactNo, setContactNo] = useState('')
   const [notes, setNotes] = useState('')
@@ -50,15 +40,20 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
 
   const selectedRate = WALKIN_RATES.find((r) => r.id === rateType) || WALKIN_RATES[0]
 
-  const d = new Date()
-  const todayIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return (walkIns || []).filter((w) => {
-      if (filter === 'today' && w.visitDate !== todayIso) return false
-      if (filter === 'inside' && !w.checkedIn) return false
-      if (!q) return true
+      if (filter === 'today' && w.visitDate !== todayIso) {
+        return false
+      }
+      if (filter === 'inside' && !w.checkedIn) {
+        return false
+      }
+      if (!q) {
+        return true
+      }
       return (
         (w.fullName || '').toLowerCase().includes(q) ||
         (w.contactNo || '').toLowerCase().includes(q) ||
@@ -96,8 +91,8 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
       setDiscountIdNo('')
       setRateType('Regular')
       await onRefresh()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     } finally {
       setSubmitting(false)
     }
@@ -110,20 +105,18 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
         description: `Checked out at ${res.walkIn.timeOut}`,
       })
       await onRefresh()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
   const deleteVisit = async (w) => {
     try {
-      const res = await fetch(`/api/walkins/${w.walkinId}`, { method: 'DELETE' })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+      await api(`/api/walkins/${w.walkinId}`, { method: 'DELETE' })
       toast.success(`Removed walk-in #${w.walkinId}`)
       await onRefresh()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -203,7 +196,9 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
                   type="button"
                   onClick={() => {
                     setRateType(rate.id)
-                    if (!rate.needsId) setDiscountIdNo('')
+                    if (!rate.needsId) {
+                      setDiscountIdNo('')
+                    }
                   }}
                   className={cn(
                     'rounded-lg border px-4 py-2 text-sm font-semibold transition-colors cursor-pointer',

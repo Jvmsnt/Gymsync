@@ -1,6 +1,18 @@
+import { postJson } from '@/lib/api'
 import React, { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { CheckCircle2, Clock, Cpu, Dumbbell, LogOut, Printer, Repeat, ScanLine, ShieldAlert, UserCheck } from 'lucide-react'
+import {
+  CheckCircle2,
+  Clock,
+  Cpu,
+  Dumbbell,
+  LogOut,
+  Printer,
+  Repeat,
+  ScanLine,
+  ShieldAlert,
+  UserCheck,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,17 +32,6 @@ import { cn } from '@/lib/utils'
 
 const SPLIT_DAY_OPTIONS = ['Auto', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
-async function postCheckInApi(path, body) {
-  const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
-  return data
-}
-
 export function MemberCheckInView({
   members,
   checkIns,
@@ -45,10 +46,10 @@ export function MemberCheckInView({
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
-    const tickTimer = setInterval(() => setNow(new Date()), 30000)
+    const tickTimer = setInterval(() => setNow(new Date()), 30_000)
     const syncTimer = setInterval(() => {
       onRefresh?.()
-    }, 60000)
+    }, 60_000)
     return () => {
       clearInterval(tickTimer)
       clearInterval(syncTimer)
@@ -87,7 +88,9 @@ export function MemberCheckInView({
   const currentCheckIn = useMemo(() => {
     if (selectedCheckInId) {
       const hit = (checkIns || []).find((c) => c.checkinId === selectedCheckInId)
-      if (hit) return hit
+      if (hit) {
+        return hit
+      }
     }
     return todaysActive[0] || (checkIns || [])[0] || null
   }, [checkIns, selectedCheckInId, todaysActive])
@@ -102,7 +105,7 @@ export function MemberCheckInView({
     setCheckingIn(true)
     try {
       const requestPayload = splitDay !== 'Auto' ? { ...payload, splitDay } : payload
-      const res = await postCheckInApi('/api/checkins', requestPayload)
+      const res = await postJson('/api/checkins', requestPayload)
       onSelectCheckInId?.(res.checkIn.checkinId)
       await onRefresh()
       if (res.alreadyCheckedIn) {
@@ -119,8 +122,8 @@ export function MemberCheckInView({
         })
       }
       setQuery('')
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     } finally {
       setCheckingIn(false)
     }
@@ -128,13 +131,15 @@ export function MemberCheckInView({
 
   const handleSearchSubmit = (e) => {
     e.preventDefault()
-    if (!query.trim()) return toast.error('Enter a Pass #ID, @username, or member name.')
-    triggerCheckIn({ query: query.trim() }, query.trim())
+    if (!query.trim()) {
+      return toast.error('Enter a Pass #ID, @username, or member name.')
+    }
+    void triggerCheckIn({ query: query.trim() }, query.trim())
   }
 
   const handleTimeOut = async (ci) => {
     try {
-      await postCheckInApi(`/api/checkins/${ci.checkinId}/checkout`)
+      await postJson(`/api/checkins/${ci.checkinId}/checkout`)
       toast.success(`Checked out ${ci.memberName}`, {
         description: 'Reserved stations released for incoming members.',
       })
@@ -143,8 +148,8 @@ export function MemberCheckInView({
         onSelectCheckInId?.(nextActive ? nextActive.checkinId : null)
       }
       await onRefresh()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -389,7 +394,7 @@ export function MemberCheckInView({
                   const isSelected = currentCheckIn?.checkinId === ci.checkinId
                   const reservations = ci.reservations || []
                   const nextRes =
-                    reservations.find((sr) => sr.endMinute > nowMin) || reservations[reservations.length - 1]
+                    reservations.find((sr) => sr.endMinute > nowMin) || reservations.at(-1)
                   return (
                     <div
                       key={ci.checkinId}
@@ -420,7 +425,7 @@ export function MemberCheckInView({
                           variant="outline"
                           onClick={(e) => {
                             e.stopPropagation()
-                            handleTimeOut(ci)
+                            void handleTimeOut(ci)
                           }}
                           className="shrink-0 border-input bg-card hover:bg-surface-3 cursor-pointer"
                         >

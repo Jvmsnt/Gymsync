@@ -39,8 +39,8 @@ export function BlurFade({
   const visibleFilter = getFilter(combinedVariants.visible)
 
   const shouldTransitionFilter =
-    hiddenFilter != null &&
-    visibleFilter != null &&
+    hiddenFilter !== null && hiddenFilter !== undefined &&
+    visibleFilter !== null && visibleFilter !== undefined &&
     hiddenFilter !== visibleFilter
 
   return (
@@ -55,7 +55,7 @@ export function BlurFade({
           delay: 0.04 + delay,
           duration,
           ease: "easeOut",
-          ...(shouldTransitionFilter ? { filter: { duration } } : {}),
+          ...(shouldTransitionFilter ? { filter: { duration } } : null),
         }}
         className={className}
         {...props}

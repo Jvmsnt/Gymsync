@@ -86,6 +86,43 @@ public final class GymsyncTest {
         assertNear(800.0, gymsyncapp.BusinessRules.monthlyFeeForRate("PWD"), "PWD monthly fee");
     }
 
+    private static void testMembershipReport() {
+        LocalDate today = LocalDate.of(2026, 12, 16);
+        var empty = MembershipReport.summarize(List.of(), List.of(), today);
+        assertEquals("0%", empty.share(0), "Empty report has no shares");
+
+        List<gymsyncapp.User> members = new java.util.ArrayList<>();
+        List<gymsyncapp.Membership> passes = new java.util.ArrayList<>();
+        for (int id = 1; id <= 5; id++) {
+            var member = new gymsyncapp.User();
+            member.userId = id;
+            member.firstName = "Member";
+            member.lastName = String.valueOf(id);
+            members.add(member);
+        }
+        int[] endOffsets = {0, 7, 8, -1, -30};
+        for (int i = 0; i < endOffsets.length; i++) {
+            var pass = new gymsyncapp.Membership();
+            pass.userId = i == 4 ? 1 : i + 1;
+            pass.endDate = today.plusDays(endOffsets[i]);
+            pass.startDate = pass.endDate.minusMonths(1);
+            pass.feePaid = 800 + i;
+            passes.add(pass);
+        }
+        var report = MembershipReport.summarize(members, passes, today);
+        assertEquals(3, report.active(), "Latest pass wins regardless of insertion order");
+        assertEquals(2, report.expired(), "Expired and missing passes");
+        assertEquals("60.0%", report.share(report.active()), "Active share");
+        assertEquals(List.of(0L, 7L), report.expiring().stream().map(MembershipReport.Expiry::days).toList(),
+                "Expiry window includes today and day seven only");
+        assertEquals(List.of("2026-11", "2026-10"),
+                report.months().keySet().stream().map(Object::toString).toList(), "Newest month first");
+        var november = report.months().get(java.time.YearMonth.of(2026, 11));
+        assertEquals(4, november.count(), "Monthly cycles");
+        assertNear(3206, november.revenue(), "Monthly payments");
+        assertNear(4010, report.revenue(), "All payments including older passes");
+    }
+
     private static void testRenewalDateCalculation() {
         LocalDate today = LocalDate.of(2026, 12, 7);
         LocalDate activeEnd = LocalDate.of(2026, 12, 20);
@@ -202,6 +239,35 @@ public final class GymsyncTest {
             if (cmp == 0) {
                 assertTrue(prev.checkinId > curr.checkinId, "Same-day check-ins must be descending by ID");
             }
+        }
+    }
+
+    private static gymsyncapp.StationReservation slot(String station, String holder, int start, int end) {
+        var slot = new gymsyncapp.StationReservation();
+        slot.stationName = station;
+        slot.memberName = holder;
+        slot.startMinute = start;
+        slot.endMinute = end;
+        return slot;
+    }
+
+    private static void testStationOccupancy() {
+        try (var repo = new gymsyncapp.DataRepository()) {
+            var exercise = new gymsyncapp.Exercise();
+            exercise.equipment = "Dumbbell";
+            repo.exercises.add(exercise);
+            var slots = List.of(slot("Bench", "Later", 80, 92), slot("Bench", "First", 70, 82),
+                    slot("Press", "Current", 60, 72), slot("Rack", "Finished", 48, 60),
+                    slot("Dumbbell", "A", 55, 67), slot("Dumbbell", "B", 52, 64));
+            var rows = new ApiResponses(repo).buildStationOccupancyList(slots, 60).stream()
+                    .map(row -> GymsyncCodec.parseFlatJson(row.json)).toList();
+            assertEquals(List.of("Occupied", "In Use", "Scheduled", "Open"),
+                    rows.stream().map(row -> row.get("status")).toList(), "Availability and priority at slot boundaries");
+            assertEquals("A +1", rows.get(1).get("currentHolder"), "Shared floor holder count");
+            assertEquals(gymsyncapp.StationReservation.formatMinute(55) + " - " +
+                    gymsyncapp.StationReservation.formatMinute(64), rows.get(1).get("timeWindow"), "Earliest release");
+            assertEquals("Next: First", rows.get(2).get("currentHolder"), "Earliest future slot");
+            assertEquals("2", rows.get(2).get("queuedSlots"), "Upcoming count");
         }
     }
 
@@ -638,10 +704,12 @@ public final class GymsyncTest {
     public static void main(String[] args) throws Exception {
         System.setProperty("gymsync.store.file", "memory");
         runTest("testRateNormalizationAndFees", GymsyncTest::testRateNormalizationAndFees);
+        runTest("testMembershipReport", GymsyncTest::testMembershipReport);
         runTest("testRenewalDateCalculation", GymsyncTest::testRenewalDateCalculation);
         runTest("testRuleBasedWorkoutGeneration", GymsyncTest::testRuleBasedWorkoutGeneration);
         runTest("testAtomicRegistrationAndWalkInUpgrade", GymsyncTest::testAtomicRegistrationAndWalkInUpgrade);
         runTest("testNewestFirstSorting", GymsyncTest::testNewestFirstSorting);
+        runTest("testStationOccupancy", GymsyncTest::testStationOccupancy);
         runTest("testConflictFreeStationReservation", GymsyncTest::testConflictFreeStationReservation);
         runTest("testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256", GymsyncTest::testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256);
         runTest("testLocalDiskPersistenceAcrossRestarts", GymsyncTest::testLocalDiskPersistenceAcrossRestarts);

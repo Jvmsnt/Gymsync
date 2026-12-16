@@ -30,26 +30,37 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
   const [historyLoading, setHistoryLoading] = useState(false)
 
   useEffect(() => {
-    if (!open || !member?.userId) return
+    if (!open || !member?.userId) {
+      return
+    }
     let active = true
+    // oxlint-disable-next-line react/set-state-in-effect -- Hide stale history while fetching the selected member.
     setHistoryLoading(true)
     fetch(`/api/members/${member.userId}/memberships`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed to load cycle history'))))
       .then((data) => {
-        if (active) setHistory(data.memberships || [])
+        if (active) {
+          setHistory(data.memberships || [])
+        }
       })
       .catch(() => {
-        if (active) setHistory([])
+        if (active) {
+          setHistory([])
+        }
       })
       .finally(() => {
-        if (active) setHistoryLoading(false)
+        if (active) {
+          setHistoryLoading(false)
+        }
       })
     return () => {
       active = false
     }
   }, [open, member?.userId, member?.endDate])
 
-  if (!member) return null
+  if (!member) {
+    return null
+  }
   const isActive = member.status === 'Active'
   const isExpiring = isActive && member.daysRemaining >= 0 && member.daysRemaining <= 7
   const pct = isActive ? Math.max(6, Math.min(100, Math.round((member.daysRemaining / 30) * 100))) : 100

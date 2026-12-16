@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { ArrowUpRight, Clock, Cpu, Dumbbell, RefreshCw, ScanLine, UserCheck, Users } from 'lucide-react'
+import { ArrowUpRight, Cpu, Dumbbell, RefreshCw, ScanLine, UserCheck, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -18,6 +18,7 @@ import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 
 export function OverviewBento({
+  now,
   members,
   report,
   walkInStats,
@@ -63,7 +64,7 @@ export function OverviewBento({
     .map((item) => ({ month: item.month, renewals: item.count }))
 
   const activePct = members.length ? Math.round((activeCount / members.length) * 100) : 0
-  const todayLabel = new Date().toLocaleDateString('en-US', {
+  const todayLabel = now.toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
@@ -78,15 +79,14 @@ export function OverviewBento({
   const memberRates = report?.memberRateCounts || { regular: 0, student: 0, senior: 0, pwd: 0 }
   const walkInRates = report?.walkInRateCounts || { regular: 0, student: 0, senior: 0, pwd: 0 }
   const floorReservations = useMemo(() => {
-    const d = new Date()
-    const nowMin = d.getHours() * 60 + d.getMinutes()
+    const nowMin = now.getHours() * 60 + now.getMinutes()
     const list = [...(activeReservations || [])]
     const live = list.filter((sr) => sr.startMinute <= nowMin && sr.endMinute > nowMin)
     const upcoming = list
       .filter((sr) => sr.startMinute > nowMin)
       .sort((a, b) => a.startMinute - b.startMinute)
     return [...live, ...upcoming].slice(0, 6)
-  }, [activeReservations])
+  }, [activeReservations, now])
   const topExercises = (report?.topExercises || []).slice(0, 5)
 
   return (
@@ -104,7 +104,7 @@ export function OverviewBento({
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {checkInStats && (
-              <button
+              <button type="button"
                 onClick={() => onNavigate('checkin')}
                 className="inline-flex items-center gap-2 rounded-full border border-[#22C55E]/40 bg-[#22C55E]/15 px-3.5 py-1.5 font-mono text-xs font-semibold text-[#22C55E] hover:bg-[#22C55E]/25 transition-colors cursor-pointer"
               >
@@ -114,7 +114,7 @@ export function OverviewBento({
               </button>
             )}
             {walkInStats && (
-              <button
+              <button type="button"
                 onClick={() => onNavigate('walkins')}
                 className="inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-3.5 py-1.5 font-mono text-xs font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/25 transition-colors cursor-pointer"
               >
@@ -454,7 +454,7 @@ export function OverviewBento({
                   Urgent renewals &amp; instant member lookup
                 </CardDescription>
               </div>
-              <button
+              <button type="button"
                 onClick={() => onNavigate('radar')}
                 className={cn(
                   'shrink-0 inline-flex items-center gap-2 rounded-full px-3 py-1 font-mono text-xs font-semibold cursor-pointer transition-opacity hover:opacity-85',
@@ -471,7 +471,9 @@ export function OverviewBento({
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (urgentQueue[0]) onSelectMember(urgentQueue[0])
+                  if (urgentQueue[0]) {
+                    onSelectMember(urgentQueue[0])
+                  }
                 }}
                 className="flex items-center gap-2.5 rounded-lg border border-input bg-surface-2 px-3.5 h-11 focus-within:border-volt transition-colors"
               >

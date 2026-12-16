@@ -23,7 +23,6 @@ import java.security.spec.InvalidKeySpecException;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -131,6 +130,9 @@ public final class gymsyncapp extends JFrame {
     }
 
     public static class Membership {
+        static final Comparator<Membership> BY_END_DATE = Comparator
+                .comparing((Membership m) -> m.endDate).thenComparingInt(m -> m.membershipId);
+
         public int membershipId;
         public int userId;
         public String discountType = "Regular";
@@ -908,16 +910,14 @@ public final class gymsyncapp extends JFrame {
         public Membership getLatestMembership(int userId) {
             return memberships.stream()
                     .filter(m -> m.userId == userId)
-                    .max(Comparator.comparing((Membership m) -> m.endDate).thenComparingInt(m -> m.membershipId))
+                    .max(Membership.BY_END_DATE)
                     .orElse(null);
         }
 
         public List<Membership> getMembershipsByUser(int userId) {
             return memberships.stream()
                     .filter(m -> m.userId == userId)
-                    .sorted(Comparator.comparing((Membership m) -> m.endDate)
-                            .thenComparingInt(m -> m.membershipId)
-                            .reversed())
+                    .sorted(Membership.BY_END_DATE.reversed())
                     .collect(Collectors.toList());
         }
 
@@ -1894,17 +1894,22 @@ public final class gymsyncapp extends JFrame {
         return p;
     }
 
-    private JButton createPrimaryButton(String text, VectorIcon.Kind iconKind) {
-        JButton b = new JButton(text);
-        if (iconKind != null) {
-            b.setIcon(new VectorIcon(iconKind, 14, Color.WHITE));
-            b.setIconTextGap(7);
+    private JButton actionButton(String text, VectorIcon.Kind icon, Color iconColor, Color foreground, Color background) {
+        JButton button = new JButton(text);
+        if (icon != null) {
+            button.setIcon(new VectorIcon(icon, 14, iconColor));
+            button.setIconTextGap(7);
         }
-        b.setFont(new Font("SansSerif", Font.BOLD, 12));
-        b.setForeground(Color.WHITE);
-        b.setBackground(NEON_EMERALD);
-        b.setFocusPainted(false);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setFont(new Font("SansSerif", Font.BOLD, 12));
+        button.setForeground(foreground);
+        button.setBackground(background);
+        button.setFocusPainted(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return button;
+    }
+
+    private JButton createPrimaryButton(String text, VectorIcon.Kind iconKind) {
+        JButton b = actionButton(text, iconKind, Color.WHITE, Color.WHITE, NEON_EMERALD);
         b.putClientProperty("FlatLaf.style",
                 "background: " + hex(NEON_EMERALD) + "; foreground: #ffffff; " +
                 "hoverBackground: " + hex(NEON_EMERALD.darker()) + "; " +
@@ -1914,40 +1919,21 @@ public final class gymsyncapp extends JFrame {
     }
 
     private JButton createSecondaryButton(String text, VectorIcon.Kind iconKind, Color iconColor) {
-        JButton b = new JButton(text);
-        if (iconKind != null) {
-            b.setIcon(new VectorIcon(iconKind, 14, iconColor != null ? iconColor : TEXT_SECONDARY));
-            b.setIconTextGap(7);
-        }
-        b.setFont(new Font("SansSerif", Font.BOLD, 12));
-        b.setForeground(TEXT_PRIMARY);
-        b.setBackground(CARD_SURFACE);
-        b.setFocusPainted(false);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.putClientProperty("FlatLaf.style",
-                "background: " + hex(CARD_SURFACE) + "; foreground: " + hex(TEXT_PRIMARY) + "; " +
-                "hoverBackground: " + hex(CARD_HIGHLIGHT) + "; " +
-                "borderColor: " + hex(BORDER_SUBTLE) + "; borderWidth: 1; arc: 8; margin: 7,12,7,12");
-        return b;
+        return outlinedButton(text, iconKind, iconColor != null ? iconColor : TEXT_SECONDARY, TEXT_PRIMARY, CARD_HIGHLIGHT);
     }
 
     private JButton createDangerButton(String text, VectorIcon.Kind iconKind) {
-        JButton b = new JButton(text);
-        if (iconKind != null) {
-            b.setIcon(new VectorIcon(iconKind, 14, CORAL_RED));
-            b.setIconTextGap(7);
-        }
-        b.setFont(new Font("SansSerif", Font.BOLD, 12));
-        b.setForeground(CORAL_RED);
-        b.setBackground(CARD_SURFACE);
-        b.setFocusPainted(false);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        Color tintHover = darkMode ? new Color(60, 24, 30) : new Color(255, 241, 242);
-        b.putClientProperty("FlatLaf.style",
-                "background: " + hex(CARD_SURFACE) + "; foreground: " + hex(CORAL_RED) + "; " +
-                "hoverBackground: " + hex(tintHover) + "; " +
+        Color hover = darkMode ? new Color(60, 24, 30) : new Color(255, 241, 242);
+        return outlinedButton(text, iconKind, CORAL_RED, CORAL_RED, hover);
+    }
+
+    private JButton outlinedButton(String text, VectorIcon.Kind icon, Color iconColor, Color foreground, Color hover) {
+        JButton button = actionButton(text, icon, iconColor, foreground, CARD_SURFACE);
+        button.putClientProperty("FlatLaf.style",
+                "background: " + hex(CARD_SURFACE) + "; foreground: " + hex(foreground) + "; " +
+                "hoverBackground: " + hex(hover) + "; " +
                 "borderColor: " + hex(BORDER_SUBTLE) + "; borderWidth: 1; arc: 8; margin: 7,12,7,12");
-        return b;
+        return button;
     }
 
     private JToggleButton createFilterPill(String text, boolean selected) {
@@ -1990,7 +1976,14 @@ public final class gymsyncapp extends JFrame {
         return sp;
     }
 
-    private void styleModernTable(JTable table) {
+    private static DefaultTableModel readOnlyModel(String... columns) {
+        return new DefaultTableModel(columns, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+        };
+    }
+
+    private JTable styledTable(DefaultTableModel model) {
+        JTable table = new JTable(model);
         table.setRowHeight(40);
         table.setFont(new Font("SansSerif", Font.PLAIN, 13));
         table.setForeground(TEXT_PRIMARY);
@@ -2041,6 +2034,7 @@ public final class gymsyncapp extends JFrame {
         };
         table.setDefaultRenderer(Object.class, rowRenderer);
         table.setDefaultRenderer(Integer.class, rowRenderer);
+        return table;
     }
 
     private JPanel createKpiStatCard(String label, String value, String subtext, Color accent, VectorIcon.Kind iconKind) {
@@ -3341,12 +3335,8 @@ public final class gymsyncapp extends JFrame {
         northWrap.add(toolbar, BorderLayout.SOUTH);
 
         // Table + Inspector Split
-        String[] cols = {"ID", "Username", "Member Name", "Contact No.", "Level", "End Date", "Balance", "Status"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("ID", "Username", "Member Name", "Contact No.", "Level", "End Date", "Balance", "Status");
+        JTable table = styledTable(model);
         table.getColumnModel().getColumn(7).setCellRenderer(new StatusBadgeRenderer());
         int[] colWidths = {44, 100, 145, 112, 108, 96, 102, 92};
         for (int c = 0; c < colWidths.length; c++) {
@@ -3614,12 +3604,8 @@ public final class gymsyncapp extends JFrame {
         northWrap.add(kpiStrip, BorderLayout.NORTH);
         northWrap.add(topBars, BorderLayout.SOUTH);
 
-        String[] cols = {"ID", "Guest Name", "Contact", "Date", "Time In", "Time Out", "Fee (PHP)", "Status", "Notes"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("ID", "Guest Name", "Contact", "Date", "Time In", "Time Out", "Fee (PHP)", "Status", "Notes");
+        JTable table = styledTable(model);
         table.getColumnModel().getColumn(7).setCellRenderer(new StatusBadgeRenderer());
         int[] widths = {44, 150, 115, 92, 82, 82, 84, 96, 175};
         for (int c = 0; c < widths.length; c++) {
@@ -3935,12 +3921,8 @@ public final class gymsyncapp extends JFrame {
         info.setFont(new Font("SansSerif", Font.BOLD, 14));
         info.setForeground(TEXT_PRIMARY);
 
-        String[] cols = {"ID", "Member Name", "Contact No.", "Emergency Contact", "End Date", "Alert Status", "Timeline"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("ID", "Member Name", "Contact No.", "Emergency Contact", "End Date", "Alert Status", "Timeline");
+        JTable table = styledTable(model);
         table.getColumnModel().getColumn(5).setCellRenderer(new StatusBadgeRenderer());
 
         Runnable loadAlerts = () -> {
@@ -3989,12 +3971,8 @@ public final class gymsyncapp extends JFrame {
         panel.setBackground(BG_OBSIDIAN);
         panel.setBorder(new EmptyBorder(16, 20, 16, 20));
 
-        String[] cols = {"User ID", "Username", "Role", "First Name", "Last Name", "Contact No.", "Date Registered"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("User ID", "Username", "Role", "First Name", "Last Name", "Contact No.", "Date Registered");
+        JTable table = styledTable(model);
 
         Runnable refresh = () -> {
             model.setRowCount(0);
@@ -4101,12 +4079,8 @@ public final class gymsyncapp extends JFrame {
         panel.setBackground(BG_OBSIDIAN);
         panel.setBorder(new EmptyBorder(16, 20, 16, 20));
 
-        String[] cols = {"ID", "Workout Name", "Target Muscle", "Level", "Equipment", "Form Cues"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("ID", "Workout Name", "Target Muscle", "Level", "Equipment", "Form Cues");
+        JTable table = styledTable(model);
         table.getColumnModel().getColumn(4).setCellRenderer(new MachineBadgeRenderer());
 
         WorkoutVisualCard visualCard = new WorkoutVisualCard();
@@ -4143,7 +4117,7 @@ public final class gymsyncapp extends JFrame {
             int row = table.getSelectedRow();
             if (row < 0) return;
             int id = (int) model.getValueAt(table.convertRowIndexToModel(row), 0);
-            Exercise selected = repo.getAllExercises().stream().filter(x -> x.exerciseId == id).findFirst().orElse(null);
+            Exercise selected = repo.getExerciseById(id);
             visualCard.setExercise(selected);
         });
 
@@ -4172,7 +4146,7 @@ public final class gymsyncapp extends JFrame {
                     return;
                 }
                 int id = (int) model.getValueAt(table.convertRowIndexToModel(row), 0);
-                target = repo.getAllExercises().stream().filter(x -> x.exerciseId == id).findFirst().orElse(null);
+                target = repo.getExerciseById(id);
             }
             JTextField tfName = createStyledTextField(target != null ? target.name : "");
             JComboBox<String> cbGroup = createStyledComboBox(new String[]{"Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Full Body"});
@@ -4290,8 +4264,8 @@ public final class gymsyncapp extends JFrame {
         return panel;
     }
 
-    private JPanel wrapReportTable(String title, JTable table) {
-        styleModernTable(table);
+    private JPanel wrapReportTable(String title, DefaultTableModel model) {
+        JTable table = styledTable(model);
         JPanel box = createCardPanel(new BorderLayout(0, 10));
         box.setBorder(new EmptyBorder(14, 14, 14, 14));
         JLabel lbl = new JLabel(title);
@@ -4316,58 +4290,33 @@ public final class gymsyncapp extends JFrame {
             kpiRow.removeAll();
             tablesGrid.removeAll();
 
-            LocalDate today = LocalDate.now();
-            int activeCount = 0, expiredCount = 0, expiring7Count = 0;
+            var report = MembershipReport.from(repo, LocalDate.now());
+            DefaultTableModel expSoonModel = readOnlyModel("Member", "End Date", "Remaining");
 
-            DefaultTableModel expSoonModel = new DefaultTableModel(new String[]{"Member", "End Date", "Remaining"}, 0) {
-                @Override public boolean isCellEditable(int r, int c) { return false; }
-            };
-
-            for (User m : repo.getMembers()) {
-                Membership latest = repo.getLatestMembership(m.userId);
-                String st = latest != null ? latest.getComputedStatus(today) : "Expired";
-                long days = latest != null ? latest.getDaysRemaining(today) : -999;
-                if ("Active".equalsIgnoreCase(st)) {
-                    activeCount++;
-                    if (days >= 0 && days <= 7) {
-                        expiring7Count++;
-                        expSoonModel.addRow(new Object[]{m.getFullName(), latest.endDate, days + " days"});
-                    }
-                } else {
-                    expiredCount++;
-                }
+            for (var row : report.expiring()) {
+                expSoonModel.addRow(new Object[]{row.name(), row.endDate(), row.days() + " days"});
             }
 
-            int totalMembers = activeCount + expiredCount;
-            DefaultTableModel r1Model = new DefaultTableModel(new String[]{"Pass Status", "Members", "Share"}, 0) {
-                @Override public boolean isCellEditable(int r, int c) { return false; }
-            };
-            r1Model.addRow(new Object[]{"Active Passes", activeCount,
-                    totalMembers > 0 ? String.format(Locale.ROOT, "%.1f%%", (activeCount * 100.0) / totalMembers) : "0%"});
-            r1Model.addRow(new Object[]{"Expired Passes", expiredCount,
-                    totalMembers > 0 ? String.format(Locale.ROOT, "%.1f%%", (expiredCount * 100.0) / totalMembers) : "0%"});
-            r1Model.addRow(new Object[]{"Total Registered", totalMembers, "100.0%"});
+            DefaultTableModel summaryModel = readOnlyModel("Pass Status", "Members", "Share");
+            summaryModel.addRow(new Object[]{"Active Passes", report.active(),
+                    report.share(report.active())});
+            summaryModel.addRow(new Object[]{"Expired Passes", report.expired(),
+                    report.share(report.expired())});
+            summaryModel.addRow(new Object[]{"Total Registered", report.total(), "100.0%"});
 
-            Map<YearMonth, Integer> monthlyCounts = new TreeMap<>(Comparator.reverseOrder());
-            for (Membership m : repo.getAllMemberships()) {
-                YearMonth ym = YearMonth.from(m.startDate);
-                monthlyCounts.put(ym, monthlyCounts.getOrDefault(ym, 0) + 1);
-            }
-            DefaultTableModel r3Model = new DefaultTableModel(new String[]{"Month (YYYY-MM)", "Renewals"}, 0) {
-                @Override public boolean isCellEditable(int r, int c) { return false; }
-            };
-            for (Map.Entry<YearMonth, Integer> entry : monthlyCounts.entrySet()) {
-                r3Model.addRow(new Object[]{entry.getKey().toString(), entry.getValue()});
+            DefaultTableModel renewalsModel = readOnlyModel("Month (YYYY-MM)", "Renewals");
+            for (var entry : report.months().entrySet()) {
+                renewalsModel.addRow(new Object[]{entry.getKey().toString(), entry.getValue().count()});
             }
 
-            kpiRow.add(createKpiStatCard("TOTAL MEMBERS", String.valueOf(totalMembers), "Registered Athletes", TEXT_MUTED, VectorIcon.Kind.USERS));
-            kpiRow.add(createKpiStatCard("ACTIVE PASSES", String.valueOf(activeCount), "Cleared for Entry", NEON_EMERALD, VectorIcon.Kind.CHECK));
-            kpiRow.add(createKpiStatCard("EXPIRED PASSES", String.valueOf(expiredCount), "Needs Renewal", CORAL_RED, VectorIcon.Kind.REFRESH));
-            kpiRow.add(createKpiStatCard("EXPIRING <= 7 DAYS", String.valueOf(expiring7Count), "Upcoming Renewals", AMBER_GOLD, VectorIcon.Kind.BELL));
+            kpiRow.add(createKpiStatCard("TOTAL MEMBERS", String.valueOf(report.total()), "Registered Athletes", TEXT_MUTED, VectorIcon.Kind.USERS));
+            kpiRow.add(createKpiStatCard("ACTIVE PASSES", String.valueOf(report.active()), "Cleared for Entry", NEON_EMERALD, VectorIcon.Kind.CHECK));
+            kpiRow.add(createKpiStatCard("EXPIRED PASSES", String.valueOf(report.expired()), "Needs Renewal", CORAL_RED, VectorIcon.Kind.REFRESH));
+            kpiRow.add(createKpiStatCard("EXPIRING <= 7 DAYS", String.valueOf(report.expiring().size()), "Upcoming Renewals", AMBER_GOLD, VectorIcon.Kind.BELL));
 
-            tablesGrid.add(wrapReportTable("1. Active vs. Expired Summary", new JTable(r1Model)));
-            tablesGrid.add(wrapReportTable("2. Expiring Within 7 Days", new JTable(expSoonModel)));
-            tablesGrid.add(wrapReportTable("3. Monthly Renewals Log", new JTable(r3Model)));
+            tablesGrid.add(wrapReportTable("1. Active vs. Expired Summary", summaryModel));
+            tablesGrid.add(wrapReportTable("2. Expiring Within 7 Days", expSoonModel));
+            tablesGrid.add(wrapReportTable("3. Monthly Renewals Log", renewalsModel));
 
             panel.revalidate();
             panel.repaint();
@@ -4401,42 +4350,21 @@ public final class gymsyncapp extends JFrame {
             target = new java.io.File(target.getParentFile(), target.getName() + ".csv");
         }
 
-        LocalDate today = LocalDate.now();
-        int activeCount = 0, expiredCount = 0;
-        List<String[]> expiringRows = new ArrayList<>();
-        for (User m : repo.getMembers()) {
-            Membership latest = repo.getLatestMembership(m.userId);
-            String st = latest != null ? latest.getComputedStatus(today) : "Expired";
-            long days = latest != null ? latest.getDaysRemaining(today) : -999;
-            if ("Active".equalsIgnoreCase(st)) {
-                activeCount++;
-                if (days >= 0 && days <= 7) expiringRows.add(new String[]{m.getFullName(), latest.endDate.toString(), String.valueOf(days)});
-            } else {
-                expiredCount++;
-            }
-        }
-        int totalMembers = activeCount + expiredCount;
-
-        Map<YearMonth, Integer> monthlyCounts = new TreeMap<>(Comparator.reverseOrder());
-        for (Membership m : repo.getAllMemberships()) {
-            YearMonth ym = YearMonth.from(m.startDate);
-            monthlyCounts.put(ym, monthlyCounts.getOrDefault(ym, 0) + 1);
-        }
-
+        var report = MembershipReport.from(repo, LocalDate.now());
         StringBuilder csv = new StringBuilder();
         csv.append("Report 1: Active vs. Expired Summary\nPass Status,Members,Share\n");
-        csv.append("Active Passes,").append(activeCount).append(',')
-                .append(totalMembers > 0 ? String.format(Locale.ROOT, "%.1f%%", (activeCount * 100.0) / totalMembers) : "0%").append('\n');
-        csv.append("Expired Passes,").append(expiredCount).append(',')
-                .append(totalMembers > 0 ? String.format(Locale.ROOT, "%.1f%%", (expiredCount * 100.0) / totalMembers) : "0%").append('\n');
-        csv.append("Total Registered,").append(totalMembers).append(",100.0%\n\n");
+        csv.append("Active Passes,").append(report.active()).append(',')
+                .append(report.share(report.active())).append('\n');
+        csv.append("Expired Passes,").append(report.expired()).append(',')
+                .append(report.share(report.expired())).append('\n');
+        csv.append("Total Registered,").append(report.total()).append(",100.0%\n\n");
         csv.append("Report 2: Memberships Expiring Within 7 Days\nMember,End Date,Days Remaining\n");
-        for (String[] r : expiringRows) {
-            csv.append(GymsyncCodec.csvCell(r[0])).append(',').append(r[1]).append(',').append(r[2]).append('\n');
+        for (var r : report.expiring()) {
+            csv.append(GymsyncCodec.csvCell(r.name())).append(',').append(r.endDate()).append(',').append(r.days()).append('\n');
         }
         csv.append("\nReport 3: Monthly Renewals Log\nMonth (YYYY-MM),Renewals\n");
-        for (Map.Entry<YearMonth, Integer> entry : monthlyCounts.entrySet()) {
-            csv.append(entry.getKey()).append(',').append(entry.getValue()).append('\n');
+        for (var entry : report.months().entrySet()) {
+            csv.append(entry.getKey()).append(',').append(entry.getValue().count()).append('\n');
         }
 
         try {
@@ -4499,12 +4427,8 @@ public final class gymsyncapp extends JFrame {
         planHeaderBar.add(planHeaderLbl, BorderLayout.NORTH);
         planHeaderBar.add(planSelectorBar, BorderLayout.SOUTH);
 
-        String[] cols = {"Day", "Workout Name", "Target Muscle", "Equipment", "Sets", "Reps"};
-        DefaultTableModel exModel = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable exTable = new JTable(exModel);
-        styleModernTable(exTable);
+        DefaultTableModel exModel = readOnlyModel("Day", "Workout Name", "Target Muscle", "Equipment", "Sets", "Reps");
+        JTable exTable = styledTable(exModel);
         exTable.getColumnModel().getColumn(3).setCellRenderer(new MachineBadgeRenderer());
 
         WorkoutVisualCard visualCard = new WorkoutVisualCard();
@@ -4708,12 +4632,8 @@ public final class gymsyncapp extends JFrame {
         top.add(goalLbl);
         top.add(tfGoal);
 
-        String[] cols = {"Day of Week", "Exercise ID", "Exercise Name", "Muscle Group", "Sets", "Reps"};
-        DefaultTableModel draftModel = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable draftTable = new JTable(draftModel);
-        styleModernTable(draftTable);
+        DefaultTableModel draftModel = readOnlyModel("Day of Week", "Exercise ID", "Exercise Name", "Muscle Group", "Sets", "Reps");
+        JTable draftTable = styledTable(draftModel);
 
         JPanel adder = createCardPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
         JComboBox<String> cbDay = createStyledComboBox(new String[]{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"});

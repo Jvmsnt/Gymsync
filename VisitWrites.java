@@ -5,7 +5,7 @@ import java.sql.SQLException;
 final class VisitWrites {
     private VisitWrites() {}
 
-    static void save(Connection conn, gymsyncapp.WorkoutPlan plan, gymsyncapp.MemberCheckIn visit) throws SQLException {
+    static void save(Connection conn, WorkoutPlan plan, MemberCheckIn visit) throws SQLException {
         conn.setAutoCommit(false);
         try {
             if (plan != null) insertPlan(conn, plan);
@@ -21,7 +21,7 @@ final class VisitWrites {
         }
     }
 
-    private static void insertPlan(Connection conn, gymsyncapp.WorkoutPlan plan) throws SQLException {
+    private static void insertPlan(Connection conn, WorkoutPlan plan) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO WorkoutPlan (workout_plan_id, user_id, plan_type, goal, date_created) VALUES (?,?,?,?,?)")) {
             ps.setInt(1, plan.workoutPlanId);
@@ -45,7 +45,7 @@ final class VisitWrites {
         }
     }
 
-    private static void insertVisit(Connection conn, gymsyncapp.MemberCheckIn ci) throws SQLException {
+    private static void insertVisit(Connection conn, MemberCheckIn ci) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO MemberCheckIn (checkin_id, user_id, visit_date, time_in, time_out, workout_plan_id, plan_goal, split_day_label) VALUES (?,?,?,?,?,?,?,?)")) {
             ps.setInt(1, ci.checkinId);

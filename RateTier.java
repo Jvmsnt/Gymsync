@@ -18,7 +18,12 @@ enum RateTier {
         walkIn = 100 * (100 - discount) / 100;
     }
 
-    static RateTier parse(String raw) {
+    static String normalize(String raw) {
+        var tier = parse(raw);
+        return tier == null ? null : tier.id;
+    }
+
+    private static RateTier parse(String raw) {
         if (raw == null || raw.isBlank()) return REGULAR;
         String value = raw.trim();
         if ("Senior Citizen".equalsIgnoreCase(value)) return SENIOR;

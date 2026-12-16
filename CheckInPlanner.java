@@ -5,9 +5,9 @@ import java.util.*;
 final class CheckInPlanner {
     private CheckInPlanner() {}
 
-    private static int countStationOverlaps(List<gymsyncapp.StationReservation> active, String station, int start, int end) {
+    private static int countStationOverlaps(List<StationReservation> active, String station, int start, int end) {
         int count = 0;
-        for (gymsyncapp.StationReservation sr : active) {
+        for (StationReservation sr : active) {
             if (sr.stationName != null && sr.stationName.equalsIgnoreCase(station)
                     && sr.startMinute < end && sr.endMinute > start) {
                 count++;
@@ -21,11 +21,11 @@ final class CheckInPlanner {
         return equipment.replace("Machine: ", "").trim();
     }
 
-    private static Map.Entry<String, List<gymsyncapp.WorkoutPlanExercise>> selectDay(
-            gymsyncapp.DataRepository repo, gymsyncapp.User member, gymsyncapp.WorkoutPlan plan,
+    private static Map.Entry<String, List<WorkoutPlanExercise>> selectDay(
+            DataRepository repo, User member, WorkoutPlan plan,
             LocalDate date, String preferredSplitDay) {
-        LinkedHashMap<String, List<gymsyncapp.WorkoutPlanExercise>> byDay = new LinkedHashMap<>();
-        for (gymsyncapp.WorkoutPlanExercise item : plan.exercises) {
+        LinkedHashMap<String, List<WorkoutPlanExercise>> byDay = new LinkedHashMap<>();
+        for (WorkoutPlanExercise item : plan.exercises) {
             String d = (item.dayOfWeek != null && !item.dayOfWeek.isEmpty()) ? item.dayOfWeek : "Monday";
             byDay.computeIfAbsent(d, k -> new ArrayList<>()).add(item);
         }
@@ -46,18 +46,18 @@ final class CheckInPlanner {
         return Map.entry(day, byDay.get(day));
     }
 
-    static gymsyncapp.MemberCheckIn schedule(gymsyncapp.DataRepository repo, gymsyncapp.User member,
-            gymsyncapp.WorkoutPlan plan, LocalDate date, int startMin, String preferredSplitDay) {
+    static MemberCheckIn schedule(DataRepository repo, User member,
+            WorkoutPlan plan, LocalDate date, int startMin, String preferredSplitDay) {
         var split = selectDay(repo, member, plan, date, preferredSplitDay);
-        List<gymsyncapp.WorkoutPlanExercise> remaining = new ArrayList<>(split.getValue());
-        List<gymsyncapp.StationReservation> activeFloor = repo.getActiveFloorReservations(date);
+        List<WorkoutPlanExercise> remaining = new ArrayList<>(split.getValue());
+        List<StationReservation> activeFloor = repo.getActiveFloorReservations(date);
 
-        gymsyncapp.MemberCheckIn ci = new gymsyncapp.MemberCheckIn();
+        MemberCheckIn ci = new MemberCheckIn();
         ci.userId = member.userId;
         ci.memberName = member.getFullName();
         ci.visitDate = date;
         ci.timeIn = LocalTime.MIN.plusMinutes(startMin)
-                .format(gymsyncapp.DataRepository.WALKIN_TIME_FMT);
+                .format(DataRepository.WALKIN_TIME_FMT);
         ci.timeOut = null;
         ci.workoutPlanId = plan.workoutPlanId;
         ci.planGoal = plan.goal;
@@ -69,9 +69,9 @@ final class CheckInPlanner {
         while (!remaining.isEmpty()) {
             int chosenIdx = -1;
             for (int i = 0; i < remaining.size(); i++) {
-                gymsyncapp.WorkoutPlanExercise cand = remaining.get(i);
+                WorkoutPlanExercise cand = remaining.get(i);
                 String stLabel = stationLabel(cand.equipment);
-                int cap = gymsyncapp.Exercise.isMachineEquipment(cand.equipment) ? 1 : 4;
+                int cap = Exercise.isMachineEquipment(cand.equipment) ? 1 : 4;
                 if (countStationOverlaps(activeFloor, stLabel, curMin, curMin + slotLen) < cap) {
                     chosenIdx = i;
                     break;
@@ -79,9 +79,9 @@ final class CheckInPlanner {
             }
             if (chosenIdx < 0) {
                 int nextFreeMin = curMin + slotLen;
-                for (gymsyncapp.WorkoutPlanExercise cand : remaining) {
+                for (WorkoutPlanExercise cand : remaining) {
                     String stLabel = stationLabel(cand.equipment);
-                    for (gymsyncapp.StationReservation sr : activeFloor) {
+                    for (StationReservation sr : activeFloor) {
                         if (sr.stationName != null && sr.stationName.equalsIgnoreCase(stLabel) && sr.endMinute > curMin) {
                             nextFreeMin = Math.min(nextFreeMin, sr.endMinute);
                         }
@@ -91,9 +91,9 @@ final class CheckInPlanner {
                 continue;
             }
 
-            gymsyncapp.WorkoutPlanExercise picked = remaining.remove(chosenIdx);
-            gymsyncapp.Exercise fullEx = repo.getExerciseById(picked.exerciseId);
-            gymsyncapp.StationReservation sr = new gymsyncapp.StationReservation();
+            WorkoutPlanExercise picked = remaining.remove(chosenIdx);
+            Exercise fullEx = repo.getExerciseById(picked.exerciseId);
+            StationReservation sr = new StationReservation();
             sr.userId = member.userId;
             sr.memberName = member.getFullName();
             sr.exerciseId = picked.exerciseId;

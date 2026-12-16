@@ -3,29 +3,29 @@ import java.time.LocalTime;
 
 /**
  * Default seed dataset loader (accounts, passes, exercises, workout plans, walk-ins,
- * and initial floor check-ins) for gymsyncapp.DataRepository.
+ * and initial floor check-ins) for DataRepository.
  */
 final class GymsyncDemoSeeds {
     private GymsyncDemoSeeds() {}
 
-    static void seedDefaults(gymsyncapp.DataRepository repo) {
+    static void seedDefaults(DataRepository repo) {
         LocalDate today = LocalDate.now();
         addSeedUser(repo, "admin", "admin123", "Admin", "Jhan Vince", "Musnit", "0917-555-0101",
                 LocalDate.of(2001, 4, 12), "Male", "Imus, Cavite", "Elena Musnit", "0917-555-0199", null, today.minusMonths(6));
         addSeedUser(repo, "staff", "staff123", "Staff", "Christian", "Teston", "0918-555-0102",
                 LocalDate.of(2002, 8, 23), "Male", "Bacoor, Cavite", "Roberto Teston", "0918-555-0198", null, today.minusMonths(5));
 
-        gymsyncapp.User uCarlos = addSeedUser(repo, "carlos_m", "member123", "Member", "Carlos", "Mendoza", "0919-555-0201",
+        User uCarlos = addSeedUser(repo, "carlos_m", "member123", "Member", "Carlos", "Mendoza", "0919-555-0201",
                 LocalDate.of(1999, 5, 14), "Male", "Bayan Luma, Imus, Cavite", "Maria Mendoza", "0919-555-0299", "Beginner", "Regular", "", "Cutting", today.minusDays(72));
-        gymsyncapp.User uAngela = addSeedUser(repo, "angela_r", "member123", "Member", "Angela", "Reyes", "0920-555-0202",
+        User uAngela = addSeedUser(repo, "angela_r", "member123", "Member", "Angela", "Reyes", "0920-555-0202",
                 LocalDate.of(2003, 11, 2), "Female", "Tanzang Luma, Imus, Cavite", "Liza Reyes", "0920-555-0298", "Intermediate", "Regular", "", "Bulk", today.minusDays(56));
-        gymsyncapp.User uMark = addSeedUser(repo, "mark_d", "member123", "Member", "Mark", "Dela Cruz", "0921-555-0203",
+        User uMark = addSeedUser(repo, "mark_d", "member123", "Member", "Mark", "Dela Cruz", "0921-555-0203",
                 LocalDate.of(1997, 2, 19), "Male", "Anabu I-C, Imus, Cavite", "Ramon Dela Cruz", "0921-555-0297", "Beginner", "Regular", "", "Bulk", today.minusDays(69));
-        gymsyncapp.User uSofia = addSeedUser(repo, "sofia_l", "member123", "Member", "Sofia", "Lim", "0922-555-0204",
+        User uSofia = addSeedUser(repo, "sofia_l", "member123", "Member", "Sofia", "Lim", "0922-555-0204",
                 LocalDate.of(2004, 7, 30), "Female", "Bucandala, Imus, Cavite", "Grace Lim", "0922-555-0296", "Beginner", "Student", "2024-00418-IC-0", "Cutting", today.minusDays(8));
-        gymsyncapp.User uKevin = addSeedUser(repo, "kevin_t", "member123", "Member", "Kevin", "Torres", "0923-555-0205",
+        User uKevin = addSeedUser(repo, "kevin_t", "member123", "Member", "Kevin", "Torres", "0923-555-0205",
                 LocalDate.of(1995, 12, 8), "Male", "Palico IV, Imus, Cavite", "Diana Torres", "0923-555-0295", "Advanced", "PWD", "PWD-0421-311", "Bulk", today.minusDays(45));
-        gymsyncapp.User uHannah = addSeedUser(repo, "hannah_g", "member123", "Member", "Hannah", "Garcia", "0924-555-0206",
+        User uHannah = addSeedUser(repo, "hannah_g", "member123", "Member", "Hannah", "Garcia", "0924-555-0206",
                 LocalDate.of(1963, 9, 25), "Female", "Medicion I-A, Imus, Cavite", "Noel Garcia", "0924-555-0294", "Beginner", "Senior", "OSCA-11809", "General Fitness", today.minusDays(28));
 
         addSeedMembership(repo, uCarlos.userId, "Regular", "", 1000.0, today.minusDays(72), today.minusDays(42));
@@ -41,7 +41,7 @@ final class GymsyncDemoSeeds {
 
         seedExercises(repo);
 
-        gymsyncapp.WorkoutPlan planCarlos = addSeedWorkoutPlan(repo,
+        WorkoutPlan planCarlos = addSeedWorkoutPlan(repo,
                 uCarlos.userId, "suggested", "Cutting (Beginner • 3d/wk • Full Gym)", today.minusDays(10));
         addSeedPlanExercise(repo, planCarlos, 7, "Monday", 3, "12-15");
         addSeedPlanExercise(repo, planCarlos, 4, "Monday", 3, "12-15");
@@ -55,7 +55,7 @@ final class GymsyncDemoSeeds {
         addSeedPlanExercise(repo, planCarlos, 28, "Friday", 3, "12-15");
         addSeedPlanExercise(repo, planCarlos, 22, "Friday", 3, "12-15");
 
-        gymsyncapp.WorkoutPlan planSofia = addSeedWorkoutPlan(repo,
+        WorkoutPlan planSofia = addSeedWorkoutPlan(repo,
                 uSofia.userId, "suggested", "Cutting (Beginner • 3d/wk • Full Gym)", today.minusDays(7));
         addSeedPlanExercise(repo, planSofia, 7, "Monday", 3, "12-15");
         addSeedPlanExercise(repo, planSofia, 4, "Monday", 3, "12-15");
@@ -67,7 +67,7 @@ final class GymsyncDemoSeeds {
         addSeedPlanExercise(repo, planSofia, 2, "Friday", 3, "12-15");
         addSeedPlanExercise(repo, planSofia, 20, "Friday", 1, "15 min");
 
-        gymsyncapp.WorkoutPlan planAngela = addSeedWorkoutPlan(repo,
+        WorkoutPlan planAngela = addSeedWorkoutPlan(repo,
                 uAngela.userId, "custom", "Bulk (Intermediate • 3d/wk • Full Gym)", today.minusDays(14));
         addSeedPlanExercise(repo, planAngela, 11, "Monday", 4, "6-10");
         addSeedPlanExercise(repo, planAngela, 9, "Monday", 4, "6-10");
@@ -84,7 +84,7 @@ final class GymsyncDemoSeeds {
         seedInitialFloorCheckIns(repo);
     }
 
-    static void seedExercises(gymsyncapp.DataRepository repo) {
+    static void seedExercises(DataRepository repo) {
         // 21 Commercial Gym Machine Workouts
         addSeedExercise(repo, "Lat Pulldown Machine", "Back", "Beginner", "Machine: Lat Pulldown Station", "Sit tall with thighs secured under pads; pull wide bar smoothly down to upper chest while squeezing lats.");
         addSeedExercise(repo, "Seated Cable Row Machine", "Back", "Beginner", "Machine: Seated Cable Row Station", "Brace feet on platform, keep spine neutral, and pull V-handle to midsection while retracting shoulder blades.");
@@ -122,20 +122,20 @@ final class GymsyncDemoSeeds {
         addSeedExercise(repo, "Barbell Bench Press", "Chest", "Intermediate", "Barbell", "Lie on flat bench, unrack barbell, lower with control to mid-chest, and press upward.");
     }
 
-    private static void seedInitialFloorCheckIns(gymsyncapp.DataRepository repo) {
+    private static void seedInitialFloorCheckIns(DataRepository repo) {
         int nowMin = Math.max(0, LocalTime.now().getHour() * 60 + LocalTime.now().getMinute() - 4);
         for (int uid : new int[]{3, 6}) {
-            gymsyncapp.User u = repo.users.stream().filter(x -> x.userId == uid).findFirst().orElse(null);
+            User u = repo.users.stream().filter(x -> x.userId == uid).findFirst().orElse(null);
             if (u != null) {
                 repo.buildAndStoreMemberCheckIn(u, LocalDate.now(), nowMin, false, null);
             }
         }
     }
 
-    private static void addSeedWalkIn(gymsyncapp.DataRepository repo, String fullName, String contactNo,
+    private static void addSeedWalkIn(DataRepository repo, String fullName, String contactNo,
                                       String discountType, String discountIdNo, double feePaid, LocalDate visitDate,
                                       String timeIn, String timeOut, String notes, Integer upgradedUserId) {
-        gymsyncapp.WalkInVisit w = new gymsyncapp.WalkInVisit();
+        WalkInVisit w = new WalkInVisit();
         w.walkinId = repo.nextWalkInId++;
         w.fullName = fullName;
         w.contactNo = contactNo;
@@ -150,9 +150,9 @@ final class GymsyncDemoSeeds {
         repo.walkIns.add(w);
     }
 
-    private static gymsyncapp.WorkoutPlan addSeedWorkoutPlan(gymsyncapp.DataRepository repo, int userId,
+    private static WorkoutPlan addSeedWorkoutPlan(DataRepository repo, int userId,
                                                             String planType, String goal, LocalDate dateCreated) {
-        gymsyncapp.WorkoutPlan wp = new gymsyncapp.WorkoutPlan();
+        WorkoutPlan wp = new WorkoutPlan();
         wp.workoutPlanId = repo.nextPlanId++;
         wp.userId = userId;
         wp.planType = planType;
@@ -162,14 +162,14 @@ final class GymsyncDemoSeeds {
         return wp;
     }
 
-    private static void addSeedPlanExercise(gymsyncapp.DataRepository repo, gymsyncapp.WorkoutPlan plan,
+    private static void addSeedPlanExercise(DataRepository repo, WorkoutPlan plan,
                                             int exerciseId, String dayOfWeek, int sets, String reps) {
-        gymsyncapp.Exercise ex = repo.exercises.stream()
+        Exercise ex = repo.exercises.stream()
                 .filter(e -> e.exerciseId == exerciseId)
                 .findFirst()
                 .orElse(null);
         if (ex == null) return;
-        gymsyncapp.WorkoutPlanExercise wpe = new gymsyncapp.WorkoutPlanExercise();
+        WorkoutPlanExercise wpe = new WorkoutPlanExercise();
         wpe.id = repo.nextPlanExId++;
         wpe.workoutPlanId = plan.workoutPlanId;
         wpe.exerciseId = ex.exerciseId;
@@ -182,7 +182,7 @@ final class GymsyncDemoSeeds {
         plan.exercises.add(wpe);
     }
 
-    private static gymsyncapp.User addSeedUser(gymsyncapp.DataRepository repo, String username, String rawPass,
+    private static User addSeedUser(DataRepository repo, String username, String rawPass,
                                               String role, String fn, String ln, String contact, LocalDate bdate,
                                               String gender, String addr, String emName, String emNo,
                                               String fitLevel, LocalDate regDate) {
@@ -190,15 +190,15 @@ final class GymsyncDemoSeeds {
                 fitLevel, "Regular", "", "Bulk", regDate);
     }
 
-    private static gymsyncapp.User addSeedUser(gymsyncapp.DataRepository repo, String username, String rawPass,
+    private static User addSeedUser(DataRepository repo, String username, String rawPass,
                                               String role, String fn, String ln, String contact, LocalDate bdate,
                                               String gender, String addr, String emName, String emNo,
                                               String fitLevel, String discountType, String discountIdNo,
                                               String fitnessGoal, LocalDate regDate) {
-        gymsyncapp.User u = new gymsyncapp.User();
+        User u = new User();
         u.userId = repo.nextUserId++;
         u.username = username;
-        u.passwordHash = gymsyncapp.SecurityUtil.hashPassword(rawPass);
+        u.passwordHash = SecurityUtil.hashPassword(rawPass);
         u.role = role;
         u.firstName = fn;
         u.lastName = ln;
@@ -217,9 +217,9 @@ final class GymsyncDemoSeeds {
         return u;
     }
 
-    private static void addSeedMembership(gymsyncapp.DataRepository repo, int userId, String discountType,
+    private static void addSeedMembership(DataRepository repo, int userId, String discountType,
                                           String discountIdNo, double feePaid, LocalDate start, LocalDate end) {
-        gymsyncapp.Membership m = new gymsyncapp.Membership();
+        Membership m = new Membership();
         m.membershipId = repo.nextMembershipId++;
         m.userId = userId;
         m.discountType = (discountType != null && !discountType.isEmpty()) ? discountType : "Regular";
@@ -230,9 +230,9 @@ final class GymsyncDemoSeeds {
         repo.memberships.add(m);
     }
 
-    private static void addSeedExercise(gymsyncapp.DataRepository repo, String name, String group, String diff,
+    private static void addSeedExercise(DataRepository repo, String name, String group, String diff,
                                         String equip, String desc) {
-        gymsyncapp.Exercise ex = new gymsyncapp.Exercise();
+        Exercise ex = new Exercise();
         ex.exerciseId = repo.nextExerciseId++;
         ex.name = name;
         ex.muscleGroup = group;

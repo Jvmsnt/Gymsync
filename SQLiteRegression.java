@@ -19,11 +19,11 @@ public final class SQLiteRegression {
         var file = Files.createTempFile("gymsync-regression", ".db");
         String url = "jdbc:sqlite:" + file;
         try {
-            try (var repo = new gymsyncapp.DataRepository("", url);
+            try (var repo = new DataRepository("", url);
                  var conn = DriverManager.getConnection(url);
                  var sql = conn.createStatement()) {
                 repo.initializeDatabase(() -> "FixtureOnly123!");
-                var member = new gymsyncapp.User();
+                var member = new User();
                 member.username = "fixture";
                 member.role = "Member";
                 member.firstName = "Original";
@@ -61,7 +61,7 @@ public final class SQLiteRegression {
                 repo.renew(member.userId, today, Renewal.preview(profile, repo.getLatestMembership(member.userId), today).revision());
                 repo.checkIn(member.userId, "Monday");
             }
-            try (var repo = new gymsyncapp.DataRepository("", url)) {
+            try (var repo = new DataRepository("", url)) {
                 repo.initializeDatabase();
                 var member = repo.getMembers().get(0);
                 assert member.firstName.equals("Changed");

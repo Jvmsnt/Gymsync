@@ -11,17 +11,17 @@ record MembershipReport(int active, int expired, List<Expiry> expiring,
         }
     }
 
-    static MembershipReport from(gymsyncapp.DataRepository repo, LocalDate today) {
+    static MembershipReport from(DataRepository repo, LocalDate today) {
         return summarize(repo.getMembers(), repo.getAllMemberships(), today);
     }
 
-    static MembershipReport summarize(List<gymsyncapp.User> members,
-                                      List<gymsyncapp.Membership> passes, LocalDate today) {
-        Map<Integer, gymsyncapp.Membership> latest = new HashMap<>();
+    static MembershipReport summarize(List<User> members,
+                                      List<Membership> passes, LocalDate today) {
+        Map<Integer, Membership> latest = new HashMap<>();
         Map<YearMonth, Month> months = new TreeMap<>(Comparator.reverseOrder());
         double revenue = 0;
         for (var pass : passes) {
-            latest.merge(pass.userId, pass, java.util.function.BinaryOperator.maxBy(gymsyncapp.Membership.BY_END_DATE));
+            latest.merge(pass.userId, pass, java.util.function.BinaryOperator.maxBy(Membership.BY_END_DATE));
             revenue += pass.feePaid;
             if (pass.startDate != null) {
                 months.merge(YearMonth.from(pass.startDate), new Month(1, pass.feePaid), Month::plus);

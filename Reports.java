@@ -12,7 +12,7 @@ final class Reports {
                 "pwd", totals.getOrDefault(RateTier.PWD, 0));
     }
 
-    static GymsyncCodec.RawJson summary(gymsyncapp.DataRepository repo) {
+    static GymsyncCodec.RawJson summary(DataRepository repo) {
         LocalDate today = LocalDate.now();
         var report = MembershipReport.from(repo, today);
         List<GymsyncCodec.RawJson> expSoon = new ArrayList<>();
@@ -27,7 +27,7 @@ final class Reports {
         double walkInRevenueToday = 0.0;
         double walkInRevenueTotal = 0.0;
         var walkRates = new EnumMap<RateTier, Integer>(RateTier.class);
-        for (gymsyncapp.WalkInVisit w : repo.getWalkIns()) {
+        for (WalkInVisit w : repo.getWalkIns()) {
             walkInRevenueTotal += w.feePaid;
             if (today.equals(w.visitDate)) {
                 walkInsToday++;
@@ -47,7 +47,7 @@ final class Reports {
 
         int todayMemberCheckIns = 0;
         int activeFloorMembers = 0;
-        for (gymsyncapp.MemberCheckIn ci : repo.getMemberCheckIns()) {
+        for (MemberCheckIn ci : repo.getMemberCheckIns()) {
             if (today.equals(ci.visitDate)) {
                 todayMemberCheckIns++;
                 if (ci.isCheckedIn()) activeFloorMembers++;
@@ -55,8 +55,8 @@ final class Reports {
         }
 
         Map<Integer, Integer> exerciseUsage = new HashMap<>();
-        for (gymsyncapp.WorkoutPlan wp : repo.getAllWorkoutPlans()) {
-            for (gymsyncapp.WorkoutPlanExercise item : wp.exercises) {
+        for (WorkoutPlan wp : repo.getAllWorkoutPlans()) {
+            for (WorkoutPlanExercise item : wp.exercises) {
                 exerciseUsage.put(item.exerciseId, exerciseUsage.getOrDefault(item.exerciseId, 0) + 1);
             }
         }
@@ -65,7 +65,7 @@ final class Reports {
         List<GymsyncCodec.RawJson> topExArr = new ArrayList<>();
         for (int i = 0; i < Math.min(6, sortedUsage.size()); i++) {
             int eid = sortedUsage.get(i).getKey();
-            gymsyncapp.Exercise exObj = repo.getExerciseById(eid);
+            Exercise exObj = repo.getExerciseById(eid);
             if (exObj != null) {
                 topExArr.add(GymsyncCodec.obj(
                         "exerciseId", exObj.exerciseId,
@@ -102,7 +102,7 @@ final class Reports {
         );
     }
 
-    static String csv(gymsyncapp.DataRepository repo) {
+    static String csv(DataRepository repo) {
         LocalDate today = LocalDate.now();
         var report = MembershipReport.from(repo, today);
         StringBuilder sb = new StringBuilder();
@@ -116,7 +116,7 @@ final class Reports {
         }
 
         sb.append("\nReport 3: Walk-In Guest Log\nID,Guest Name,Rate Tier,ID Number,Contact,Visit Date,Time In,Time Out,Fee Paid,Upgraded\n");
-        for (gymsyncapp.WalkInVisit w : repo.getWalkIns()) {
+        for (WalkInVisit w : repo.getWalkIns()) {
             sb.append(w.walkinId).append(',')
                     .append(GymsyncCodec.csvCell(w.fullName)).append(',')
                     .append(GymsyncCodec.csvCell(w.discountType != null ? w.discountType : "Regular")).append(',')
@@ -135,7 +135,7 @@ final class Reports {
                         .append(String.format(Locale.ROOT, "%.2f", stats.revenue())).append('\n'));
 
         sb.append("\nReport 5: Today's Member Check-Ins & Reserved Stations\nCheckIn ID,Pass ID,Member,Split Day,Time In,Time Out,Stations Reserved\n");
-        for (gymsyncapp.MemberCheckIn ci : repo.getMemberCheckIns()) {
+        for (MemberCheckIn ci : repo.getMemberCheckIns()) {
             if (!today.equals(ci.visitDate)) continue;
             sb.append(ci.checkinId).append(',')
                     .append(String.format(Locale.ROOT, "#%04d", ci.userId)).append(',')

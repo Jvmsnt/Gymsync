@@ -63,27 +63,27 @@ public final class GymsyncTest {
     // -------------------------------------------------------------------------
 
     private static void testRateNormalizationAndFees() {
-        assertEquals("Regular", gymsyncapp.BusinessRules.normalizeRateType("regular"), "Regular normalization");
-        assertEquals("Regular", gymsyncapp.BusinessRules.normalizeRateType(""), "Blank defaults to Regular");
-        assertEquals("Student", gymsyncapp.BusinessRules.normalizeRateType("Student"), "Student normalization");
-        assertEquals("Senior", gymsyncapp.BusinessRules.normalizeRateType("Senior Citizen"), "Senior alias normalization");
-        assertEquals("PWD", gymsyncapp.BusinessRules.normalizeRateType("pwd"), "PWD normalization");
-        assertEquals(null, gymsyncapp.BusinessRules.normalizeRateType("VIP"), "Invalid rate returns null");
+        assertEquals("Regular", RateTier.normalize("regular"), "Regular normalization");
+        assertEquals("Regular", RateTier.normalize(""), "Blank defaults to Regular");
+        assertEquals("Student", RateTier.normalize("Student"), "Student normalization");
+        assertEquals("Senior", RateTier.normalize("Senior Citizen"), "Senior alias normalization");
+        assertEquals("PWD", RateTier.normalize("pwd"), "PWD normalization");
+        assertEquals(null, RateTier.normalize("VIP"), "Invalid rate returns null");
 
-        assertTrue(!gymsyncapp.BusinessRules.requiresDiscountId("Regular"), "Regular should not require discount ID");
-        assertTrue(gymsyncapp.BusinessRules.requiresDiscountId("Student"), "Student requires discount ID");
-        assertTrue(gymsyncapp.BusinessRules.requiresDiscountId("Senior"), "Senior requires discount ID");
-        assertTrue(gymsyncapp.BusinessRules.requiresDiscountId("PWD"), "PWD requires discount ID");
+        assertTrue(!RateTier.forRecord("Regular").needsId(), "Regular should not require discount ID");
+        assertTrue(RateTier.forRecord("Student").needsId(), "Student requires discount ID");
+        assertTrue(RateTier.forRecord("Senior").needsId(), "Senior requires discount ID");
+        assertTrue(RateTier.forRecord("PWD").needsId(), "PWD requires discount ID");
 
-        assertNear(100.0, gymsyncapp.BusinessRules.walkInFeeForRate("Regular"), "Regular walk-in fee");
-        assertNear(85.0, gymsyncapp.BusinessRules.walkInFeeForRate("Student"), "Student walk-in fee");
-        assertNear(80.0, gymsyncapp.BusinessRules.walkInFeeForRate("Senior"), "Senior walk-in fee");
-        assertNear(80.0, gymsyncapp.BusinessRules.walkInFeeForRate("PWD"), "PWD walk-in fee");
+        assertNear(100.0, RateTier.forRecord("Regular").walkIn, "Regular walk-in fee");
+        assertNear(85.0, RateTier.forRecord("Student").walkIn, "Student walk-in fee");
+        assertNear(80.0, RateTier.forRecord("Senior").walkIn, "Senior walk-in fee");
+        assertNear(80.0, RateTier.forRecord("PWD").walkIn, "PWD walk-in fee");
 
-        assertNear(1000.0, gymsyncapp.BusinessRules.monthlyFeeForRate("Regular"), "Regular monthly fee");
-        assertNear(850.0, gymsyncapp.BusinessRules.monthlyFeeForRate("Student"), "Student monthly fee");
-        assertNear(800.0, gymsyncapp.BusinessRules.monthlyFeeForRate("Senior"), "Senior monthly fee");
-        assertNear(800.0, gymsyncapp.BusinessRules.monthlyFeeForRate("PWD"), "PWD monthly fee");
+        assertNear(1000.0, RateTier.forRecord("Regular").monthly, "Regular monthly fee");
+        assertNear(850.0, RateTier.forRecord("Student").monthly, "Student monthly fee");
+        assertNear(800.0, RateTier.forRecord("Senior").monthly, "Senior monthly fee");
+        assertNear(800.0, RateTier.forRecord("PWD").monthly, "PWD monthly fee");
     }
 
     private static void testMembershipReport() {
@@ -91,10 +91,10 @@ public final class GymsyncTest {
         var empty = MembershipReport.summarize(List.of(), List.of(), today);
         assertEquals("0%", empty.share(0), "Empty report has no shares");
 
-        List<gymsyncapp.User> members = new java.util.ArrayList<>();
-        List<gymsyncapp.Membership> passes = new java.util.ArrayList<>();
+        List<User> members = new java.util.ArrayList<>();
+        List<Membership> passes = new java.util.ArrayList<>();
         for (int id = 1; id <= 5; id++) {
-            var member = new gymsyncapp.User();
+            var member = new User();
             member.userId = id;
             member.firstName = "Member";
             member.lastName = String.valueOf(id);
@@ -102,7 +102,7 @@ public final class GymsyncTest {
         }
         int[] endOffsets = {0, 7, 8, -1, -30};
         for (int i = 0; i < endOffsets.length; i++) {
-            var pass = new gymsyncapp.Membership();
+            var pass = new Membership();
             pass.userId = i == 4 ? 1 : i + 1;
             pass.endDate = today.plusDays(endOffsets[i]);
             pass.startDate = pass.endDate.minusMonths(1);
@@ -128,7 +128,7 @@ public final class GymsyncTest {
         var member = makeMember("preview", "Test", "Preview");
         member.discountType = "Student";
         member.discountIdNo = "ST-1";
-        try (var repo = new gymsyncapp.DataRepository("memory", "")) {
+        try (var repo = new DataRepository("memory", "")) {
             var preview = Renewal.preview(member, null, today);
             assertEquals(today, preview.start(), "First pass starts today");
             var latest = repo.registerMemberWithPass(member, null, today.minusMonths(1), today, null);
@@ -151,7 +151,7 @@ public final class GymsyncTest {
     }
 
     private static void testCheckInDraft() {
-        try (var repo = new gymsyncapp.DataRepository("memory", "")) {
+        try (var repo = new DataRepository("memory", "")) {
             GymsyncDemoSeeds.seedExercises(repo);
             var member = makeMember("draft", "Test", "Draft");
             var today = LocalDate.now();
@@ -176,16 +176,16 @@ public final class GymsyncTest {
     }
 
     private static void testRuleBasedWorkoutGeneration() {
-        gymsyncapp.DataRepository repo = new gymsyncapp.DataRepository();
+        DataRepository repo = new DataRepository();
         repo.initializeDatabase();
-        List<gymsyncapp.Exercise> all = repo.getAllExercises();
+        List<Exercise> all = repo.getAllExercises();
 
-        gymsyncapp.WorkoutPlan bulk = gymsyncapp.BusinessRules.generateRuleBasedPlan(
+        WorkoutPlan bulk = WorkoutPlanner.generateRuleBasedPlan(
                 10, "Bulk", "Beginner", 3, "Full Gym", true, all);
         assertTrue(!bulk.exercises.isEmpty(), "Bulk plan should contain exercises");
         assertEquals(4, bulk.exercises.get(0).sets, "Bulk plan strength sets should be 4");
 
-        gymsyncapp.WorkoutPlan cutting = gymsyncapp.BusinessRules.generateRuleBasedPlan(
+        WorkoutPlan cutting = WorkoutPlanner.generateRuleBasedPlan(
                 11, "Cutting", "Beginner", 3, "Full Gym", true, all);
         assertTrue(cutting.exercises.stream().anyMatch(e -> e.sets == 3), "Cutting plan uses 3 sets for strength");
         assertTrue(cutting.exercises.stream().anyMatch(e ->
@@ -194,10 +194,10 @@ public final class GymsyncTest {
                         || e.exerciseName.toLowerCase(Locale.ROOT).contains("plank")),
                 "Cutting plan includes cardio/conditioning finisher");
 
-        gymsyncapp.WorkoutPlan noMachines = gymsyncapp.BusinessRules.generateRuleBasedPlan(
+        WorkoutPlan noMachines = WorkoutPlanner.generateRuleBasedPlan(
                 12, "General Fitness", "Intermediate", 3, "Full Gym", false, all);
         assertTrue(!noMachines.exercises.isEmpty(), "No-machines plan should not be empty");
-        assertTrue(noMachines.exercises.stream().noneMatch(e -> gymsyncapp.Exercise.isMachineEquipment(e.equipment)),
+        assertTrue(noMachines.exercises.stream().noneMatch(e -> Exercise.isMachineEquipment(e.equipment)),
                 "includeMachines=false must exclude all machine equipment");
     }
 
@@ -206,14 +206,14 @@ public final class GymsyncTest {
     // -------------------------------------------------------------------------
 
     private static void testAtomicRegistrationAndWalkInUpgrade() {
-        gymsyncapp.DataRepository repo = new gymsyncapp.DataRepository();
+        DataRepository repo = new DataRepository();
         repo.initializeDatabase();
 
-        gymsyncapp.WalkInVisit walkIn = repo.addWalkIn("Test Guest", "0917-555-0900", "Student", "STU-99", 85.0, "Trial");
+        WalkInVisit walkIn = repo.addWalkIn("Test Guest", "0917-555-0900", "Student", "STU-99", 85.0, "Trial");
         assertTrue(walkIn.walkinId > 0, "Walk-in ID assigned");
         assertTrue(!walkIn.isUpgraded(), "New walk-in is not upgraded yet");
 
-        gymsyncapp.User member = new gymsyncapp.User();
+        User member = new User();
         member.username = "test_upgrade_user";
         member.role = "Member";
         member.firstName = "Test";
@@ -227,7 +227,7 @@ public final class GymsyncTest {
         member.fitnessGoal = "Bulk";
 
         LocalDate today = LocalDate.now();
-        gymsyncapp.Membership pass = repo.registerMemberWithPass(member, "pass1234", today, today.plusMonths(1), walkIn.walkinId);
+        Membership pass = repo.registerMemberWithPass(member, "pass1234", today, today.plusMonths(1), walkIn.walkinId);
         assertTrue(member.userId > 0, "Member ID assigned");
         assertEquals("Active", pass.getComputedStatus(today), "Issued pass is active");
         assertNear(850.0, pass.feePaid, "Student discounted fee recorded");
@@ -236,7 +236,7 @@ public final class GymsyncTest {
 
         boolean duplicateThrew = false;
         try {
-            gymsyncapp.User second = new gymsyncapp.User();
+            User second = new User();
             second.username = "test_upgrade_dup";
             second.role = "Member";
             second.firstName = "Dup";
@@ -250,14 +250,14 @@ public final class GymsyncTest {
     }
 
     private static void testNewestFirstSorting() {
-        gymsyncapp.DataRepository repo = new gymsyncapp.DataRepository();
+        DataRepository repo = new DataRepository();
         repo.initializeDatabase();
         repo.addWalkIn("Newest WalkIn", "", "Regular", "", 100.0, "");
 
-        List<gymsyncapp.WalkInVisit> walkIns = repo.getWalkIns();
+        List<WalkInVisit> walkIns = repo.getWalkIns();
         for (int i = 1; i < walkIns.size(); i++) {
-            gymsyncapp.WalkInVisit prev = walkIns.get(i - 1);
-            gymsyncapp.WalkInVisit curr = walkIns.get(i);
+            WalkInVisit prev = walkIns.get(i - 1);
+            WalkInVisit curr = walkIns.get(i);
             int cmp = prev.visitDate.compareTo(curr.visitDate);
             assertTrue(cmp >= 0, "Walk-ins must be descending by visitDate");
             if (cmp == 0) {
@@ -265,10 +265,10 @@ public final class GymsyncTest {
             }
         }
 
-        List<gymsyncapp.MemberCheckIn> checkIns = repo.getMemberCheckIns();
+        List<MemberCheckIn> checkIns = repo.getMemberCheckIns();
         for (int i = 1; i < checkIns.size(); i++) {
-            gymsyncapp.MemberCheckIn prev = checkIns.get(i - 1);
-            gymsyncapp.MemberCheckIn curr = checkIns.get(i);
+            MemberCheckIn prev = checkIns.get(i - 1);
+            MemberCheckIn curr = checkIns.get(i);
             int cmp = prev.visitDate.compareTo(curr.visitDate);
             assertTrue(cmp >= 0, "Check-ins must be descending by visitDate");
             if (cmp == 0) {
@@ -277,8 +277,8 @@ public final class GymsyncTest {
         }
     }
 
-    private static gymsyncapp.StationReservation slot(String station, String holder, int start, int end) {
-        var slot = new gymsyncapp.StationReservation();
+    private static StationReservation slot(String station, String holder, int start, int end) {
+        var slot = new StationReservation();
         slot.stationName = station;
         slot.memberName = holder;
         slot.startMinute = start;
@@ -287,8 +287,8 @@ public final class GymsyncTest {
     }
 
     private static void testStationOccupancy() {
-        try (var repo = new gymsyncapp.DataRepository()) {
-            var exercise = new gymsyncapp.Exercise();
+        try (var repo = new DataRepository()) {
+            var exercise = new Exercise();
             exercise.equipment = "Dumbbell";
             repo.exercises.add(exercise);
             var slots = List.of(slot("Bench", "Later", 80, 92), slot("Bench", "First", 70, 82),
@@ -299,29 +299,29 @@ public final class GymsyncTest {
             assertEquals(List.of("Occupied", "In Use", "Scheduled", "Open"),
                     rows.stream().map(row -> row.get("status")).toList(), "Availability and priority at slot boundaries");
             assertEquals("A +1", rows.get(1).get("currentHolder"), "Shared floor holder count");
-            assertEquals(gymsyncapp.StationReservation.formatMinute(55) + " - " +
-                    gymsyncapp.StationReservation.formatMinute(64), rows.get(1).get("timeWindow"), "Earliest release");
+            assertEquals(StationReservation.formatMinute(55) + " - " +
+                    StationReservation.formatMinute(64), rows.get(1).get("timeWindow"), "Earliest release");
             assertEquals("Next: First", rows.get(2).get("currentHolder"), "Earliest future slot");
             assertEquals("2", rows.get(2).get("queuedSlots"), "Upcoming count");
         }
     }
 
     private static void testConflictFreeStationReservation() {
-        gymsyncapp.DataRepository repo = new gymsyncapp.DataRepository();
+        DataRepository repo = new DataRepository();
         repo.initializeDatabase();
 
         LocalDate today = LocalDate.now();
         String todayDay = today.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.US);
 
-        gymsyncapp.User m1 = makeMember("sched_one", "Alice", "One");
-        gymsyncapp.User m2 = makeMember("sched_two", "Bob", "Two");
+        User m1 = makeMember("sched_one", "Alice", "One");
+        User m2 = makeMember("sched_two", "Bob", "Two");
         repo.registerMemberWithPass(m1, "pass1234", today, today.plusMonths(1), null);
         repo.registerMemberWithPass(m2, "pass1234", today, today.plusMonths(1), null);
 
-        gymsyncapp.Exercise mach1 = repo.getExerciseById(3); // Assisted Pull-Up Machine (not in seed plans)
-        gymsyncapp.Exercise mach2 = repo.getExerciseById(5); // Pec Deck Butterfly Machine (not in seed plans)
+        Exercise mach1 = repo.getExerciseById(3); // Assisted Pull-Up Machine (not in seed plans)
+        Exercise mach2 = repo.getExerciseById(5); // Pec Deck Butterfly Machine (not in seed plans)
 
-        gymsyncapp.WorkoutPlan p1 = new gymsyncapp.WorkoutPlan();
+        WorkoutPlan p1 = new WorkoutPlan();
         p1.userId = m1.userId;
         p1.planType = "custom";
         p1.goal = "Test Split 1";
@@ -330,7 +330,7 @@ public final class GymsyncTest {
         p1.exercises.add(makePlanEx(mach2, todayDay, 3, "10-12"));
         repo.saveWorkoutPlan(p1);
 
-        gymsyncapp.WorkoutPlan p2 = new gymsyncapp.WorkoutPlan();
+        WorkoutPlan p2 = new WorkoutPlan();
         p2.userId = m2.userId;
         p2.planType = "custom";
         p2.goal = "Test Split 2";
@@ -339,8 +339,8 @@ public final class GymsyncTest {
         p2.exercises.add(makePlanEx(mach2, todayDay, 3, "10-12"));
         repo.saveWorkoutPlan(p2);
 
-        gymsyncapp.MemberCheckIn ci1 = repo.checkInMemberAndReserveStations(m1.userId);
-        gymsyncapp.MemberCheckIn ci2 = repo.checkInMemberAndReserveStations(m2.userId);
+        MemberCheckIn ci1 = repo.checkInMemberAndReserveStations(m1.userId);
+        MemberCheckIn ci2 = repo.checkInMemberAndReserveStations(m2.userId);
 
         assertTrue(ci1.reservations.size() == 2 && ci2.reservations.size() == 2,
                 "Both members should receive 2 station slots");
@@ -348,8 +348,8 @@ public final class GymsyncTest {
         boolean anyRotated = ci2.reservations.stream().anyMatch(sr -> sr.rotated);
         assertTrue(anyRotated, "Second member should auto-rotate away from occupied machine");
 
-        for (gymsyncapp.StationReservation s1 : ci1.reservations) {
-            for (gymsyncapp.StationReservation s2 : ci2.reservations) {
+        for (StationReservation s1 : ci1.reservations) {
+            for (StationReservation s2 : ci2.reservations) {
                 if (s1.stationName.equalsIgnoreCase(s2.stationName)) {
                     boolean overlaps = s1.startMinute < s2.endMinute && s1.endMinute > s2.startMinute;
                     assertTrue(!overlaps, "Single-user machine " + s1.stationName + " must not overlap");
@@ -357,12 +357,12 @@ public final class GymsyncTest {
             }
         }
 
-        gymsyncapp.MemberCheckIn afterOut = repo.checkOutMember(ci1.checkinId);
+        MemberCheckIn afterOut = repo.checkOutMember(ci1.checkinId);
         assertTrue(!afterOut.isCheckedIn(), "Check-out marks member no longer checked in");
     }
 
-    private static gymsyncapp.User makeMember(String username, String first, String last) {
-        gymsyncapp.User u = new gymsyncapp.User();
+    private static User makeMember(String username, String first, String last) {
+        User u = new User();
         u.username = username;
         u.role = "Member";
         u.firstName = first;
@@ -375,8 +375,8 @@ public final class GymsyncTest {
         return u;
     }
 
-    private static gymsyncapp.WorkoutPlanExercise makePlanEx(gymsyncapp.Exercise ex, String day, int sets, String reps) {
-        gymsyncapp.WorkoutPlanExercise wpe = new gymsyncapp.WorkoutPlanExercise();
+    private static WorkoutPlanExercise makePlanEx(Exercise ex, String day, int sets, String reps) {
+        WorkoutPlanExercise wpe = new WorkoutPlanExercise();
         wpe.exerciseId = ex.exerciseId;
         wpe.exerciseName = ex.name;
         wpe.muscleGroup = ex.muscleGroup;
@@ -392,11 +392,11 @@ public final class GymsyncTest {
     // -------------------------------------------------------------------------
 
     private static void testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256() {
-        gymsyncapp.DataRepository repo = new gymsyncapp.DataRepository();
+        DataRepository repo = new DataRepository();
         repo.initializeDatabase();
 
-        gymsyncapp.User u1 = makeMember("pbkdf2_u1", "Salt", "One");
-        gymsyncapp.User u2 = makeMember("pbkdf2_u2", "Salt", "Two");
+        User u1 = makeMember("pbkdf2_u1", "Salt", "One");
+        User u2 = makeMember("pbkdf2_u2", "Salt", "Two");
         repo.saveUser(u1, "SamePass123!");
         repo.saveUser(u2, "SamePass123!");
 
@@ -412,18 +412,18 @@ public final class GymsyncTest {
         assertTrue(repo.authenticate("pbkdf2_u1", "WrongPass") == null,
                 "Invalid password must be rejected");
 
-        u1.passwordHash = gymsyncapp.SecurityUtil.sha256("Legacy123!");
-        gymsyncapp.User upgraded = repo.authenticate("pbkdf2_u1", "Legacy123!");
+        u1.passwordHash = SecurityUtil.sha256("Legacy123!");
+        User upgraded = repo.authenticate("pbkdf2_u1", "Legacy123!");
         assertTrue(upgraded != null, "Legacy SHA-256 user must still authenticate");
         assertTrue(upgraded.passwordHash.startsWith("pbkdf2$"),
                 "Successful legacy login must transparently upgrade hash to pbkdf2$");
 
         assertEquals("https://example.com/demo.gif",
-                gymsyncapp.SecurityUtil.validateExternalMediaUri("https://example.com/demo.gif").toString(),
+                SecurityUtil.validateExternalMediaUri("https://example.com/demo.gif").toString(),
                 "Valid https URL passes validation");
         boolean rejectedFile = false;
         try {
-            gymsyncapp.SecurityUtil.validateExternalMediaUri("file:///etc/passwd");
+            SecurityUtil.validateExternalMediaUri("file:///etc/passwd");
         } catch (IllegalArgumentException expected) {
             rejectedFile = true;
         }
@@ -445,8 +445,6 @@ public final class GymsyncTest {
         if (jsonBody != null) {
             b.header("Content-Type", "application/json");
             b.method(method, HttpRequest.BodyPublishers.ofString(jsonBody));
-        } else if ("POST".equals(method) || "PUT".equals(method)) {
-            b.method(method, HttpRequest.BodyPublishers.noBody());
         } else {
             b.method(method, HttpRequest.BodyPublishers.noBody());
         }
@@ -491,17 +489,17 @@ public final class GymsyncTest {
         Path tempDir = Files.createTempDirectory("gymsync-persist-test");
         Path storeFile = tempDir.resolve("gymsync.dat");
         try {
-            gymsyncapp.DataRepository repo1 = new gymsyncapp.DataRepository(storeFile.toString(), "");
+            DataRepository repo1 = new DataRepository(storeFile.toString(), "");
             repo1.initializeDatabase(() -> "FirstPass123!");
 
             LocalDate today = LocalDate.now();
             String todayDay = today.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.US);
 
-            gymsyncapp.User member = makeMember("persist_member", "Persist", "User");
+            User member = makeMember("persist_member", "Persist", "User");
             repo1.registerMemberWithPass(member, "Pass1234!", today, today.plusMonths(1), null);
             repo1.addWalkIn("Persist Guest", "0917-555-8888", "Regular", "", 100.0, "Carry over");
 
-            gymsyncapp.WorkoutPlan plan = new gymsyncapp.WorkoutPlan();
+            WorkoutPlan plan = new WorkoutPlan();
             plan.userId = member.userId;
             plan.planType = "custom";
             plan.goal = "Persistence Custom Split";
@@ -509,16 +507,16 @@ public final class GymsyncTest {
             plan.exercises.add(makePlanEx(repo1.getExerciseById(3), todayDay, 3, "10-12"));
             repo1.saveWorkoutPlan(plan);
 
-            gymsyncapp.MemberCheckIn ci1 = repo1.checkInMemberAndReserveStations(member.userId);
+            MemberCheckIn ci1 = repo1.checkInMemberAndReserveStations(member.userId);
             assertTrue(Files.isRegularFile(storeFile), "Local persistence file must be created at " + storeFile);
 
             repo1.close();
-            gymsyncapp.DataRepository repo2 = new gymsyncapp.DataRepository(storeFile.toString(), "");
+            DataRepository repo2 = new DataRepository(storeFile.toString(), "");
             repo2.initializeDatabase();
 
-            gymsyncapp.User reloaded = repo2.authenticate("persist_member", "Pass1234!");
+            User reloaded = repo2.authenticate("persist_member", "Pass1234!");
             assertTrue(reloaded != null, "Persisted member must authenticate after reload");
-            gymsyncapp.Membership reloadedPass = repo2.getLatestMembership(reloaded.userId);
+            Membership reloadedPass = repo2.getLatestMembership(reloaded.userId);
             assertTrue(reloadedPass != null && "Active".equals(reloadedPass.getComputedStatus(today)),
                     "Persisted active membership must survive reload");
             assertTrue(repo2.getWalkIns().stream().anyMatch(w -> "Persist Guest".equals(w.fullName)),
@@ -526,7 +524,7 @@ public final class GymsyncTest {
             assertTrue(repo2.getWorkoutPlansByUser(reloaded.userId).stream()
                             .anyMatch(p -> "Persistence Custom Split".equals(p.goal)),
                     "Persisted custom workout plan must survive reload");
-            gymsyncapp.MemberCheckIn reloadedCi = repo2.getMemberCheckInById(ci1.checkinId);
+            MemberCheckIn reloadedCi = repo2.getMemberCheckInById(ci1.checkinId);
             assertTrue(reloadedCi != null && !reloadedCi.reservations.isEmpty(),
                     "Persisted floor check-in and station reservations must survive reload");
             repo2.close();
@@ -544,12 +542,12 @@ public final class GymsyncTest {
         Path file = dir.resolve("test.dat");
         String path = file.toString();
         try {
-            try (var repo = new gymsyncapp.DataRepository(path, "")) {
+            try (var repo = new DataRepository(path, "")) {
                 repo.initializeDatabase(() -> "NewOperator123!");
                 assertTrue(repo.getMembers().isEmpty(), "Persistent setup excludes demo members");
                 assertTrue(repo.authenticate("admin", "NewOperator123!") != null, "Initial admin sign-in");
                 assertTrue(repo.authenticate("admin", "admin123") == null, "Demo login disabled");
-                try (var other = new gymsyncapp.DataRepository(path, "")) {
+                try (var other = new DataRepository(path, "")) {
                     other.initializeDatabase();
                     throw new AssertionError("Second writer was allowed");
                 } catch (IllegalStateException expected) {
@@ -557,7 +555,7 @@ public final class GymsyncTest {
                 }
             }
             byte[] original = Files.readAllBytes(file);
-            try (var repo = new gymsyncapp.DataRepository(path, "") {
+            try (var repo = new DataRepository(path, "") {
                 @Override void writeSnapshot(Path target) throws IOException {
                     throw new IOException("Simulated disk failure");
                 }
@@ -590,13 +588,13 @@ public final class GymsyncTest {
             }
             assertTrue(java.util.Arrays.equals(original, Files.readAllBytes(file)), "Original snapshot preserved");
             Files.writeString(file, "corrupt");
-            try (var broken = new gymsyncapp.DataRepository(path, "")) {
+            try (var broken = new DataRepository(path, "")) {
                 broken.initializeDatabase();
                 throw new AssertionError("Corrupt snapshot accepted");
             } catch (IllegalStateException expected) {
                 assertEquals("corrupt", Files.readString(file), "Corrupt snapshot preserved");
             }
-            try (var unavailable = new gymsyncapp.DataRepository(path, "jdbc:unavailable:demo")) {
+            try (var unavailable = new DataRepository(path, "jdbc:unavailable:demo")) {
                 unavailable.initializeDatabase();
                 throw new AssertionError("Unavailable JDBC connection silently fell back");
             } catch (IllegalStateException expected) {
@@ -653,8 +651,8 @@ public final class GymsyncTest {
                         "{\"username\":\"staff\",\"password\":\"staff123\"}").statusCode(), "Staff login");
                 var rates = req(client, baseUrl, "GET", "/api/rates", null);
                 assertEquals(200, rates.statusCode(), "Catalog available");
+                var catalog = (List<?>) GymsyncCodec.parseJsonObject("{\"tiers\":" + rates.body() + "}").get("tiers");
                 for (var tier : RateTier.values()) {
-                    var catalog = (List<?>) GymsyncCodec.parseJsonObject("{\"tiers\":" + rates.body() + "}").get("tiers");
                     var row = (java.util.Map<?, ?>) catalog.get(tier.ordinal());
                     assertEquals(tier.id, row.get("id"), "Catalog tier");
                     assertEquals(tier.needsId(), row.get("needsId"), "Proof requirement");

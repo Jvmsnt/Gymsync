@@ -1,0 +1,480 @@
+{
+  "sources": {
+    "wger": {
+      "author": "Goulart via wger",
+      "license": "CC BY-SA 4.0",
+      "terms": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "changes": "Trimmed, reframed, resized and converted to grayscale GIF. Adaptations shared under the same license."
+    },
+    "repdb": {
+      "author": "Exercise data & images: RepDB (https://repdb.co)",
+      "license": "CC BY-NC 4.0",
+      "terms": "https://creativecommons.org/licenses/by-nc/4.0/",
+      "changes": "Rowing Machine from the free preview pack, resized and converted from MP4 to GIF. Noncommercial use only."
+    },
+    "gymsync": {
+      "author": "GymSync",
+      "license": "Original project artwork",
+      "changes": "Illustrated movement guide created for GymSync."
+    }
+  },
+  "exercises": [
+    {
+      "name": "Lat Pulldown Machine",
+      "group": "Back",
+      "equipment": "Machine: Lat Pulldown Station",
+      "file": "pulldown.gif",
+      "primary": [
+        "lats"
+      ],
+      "secondary": [
+        "biceps",
+        "upperBack"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/355/f4e760e3-bc34-4aa1-a1b4-650a07338377.mp4"
+    },
+    {
+      "name": "Seated Cable Row Machine",
+      "group": "Back",
+      "equipment": "Machine: Seated Cable Row Station",
+      "file": "cable-row.gif",
+      "primary": [
+        "upperBack",
+        "lats"
+      ],
+      "secondary": [
+        "biceps",
+        "rearDelts"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/1117/164a6d0d-dacf-44f3-81f1-8e74a35b0300.mp4"
+    },
+    {
+      "name": "Assisted Pull-Up Machine",
+      "group": "Back",
+      "equipment": "Machine: Assisted Dip & Chin-Up Machine",
+      "file": "assisted-pullup.gif",
+      "primary": [
+        "lats"
+      ],
+      "secondary": [
+        "biceps",
+        "upperBack"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Seated Chest Press Machine",
+      "group": "Chest",
+      "equipment": "Machine: Converging Chest Press Machine",
+      "file": "chest-press.gif",
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "triceps",
+        "frontDelts"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Pec Deck Butterfly Machine",
+      "group": "Chest",
+      "equipment": "Machine: Pec Deck Fly Station",
+      "file": "pec-deck.gif",
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "frontDelts"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Incline Smith Machine Press",
+      "group": "Chest",
+      "equipment": "Machine: Angled Smith Machine",
+      "file": "smith-press.gif",
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "frontDelts",
+        "triceps"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "45° Leg Press Machine",
+      "group": "Legs",
+      "equipment": "Machine: 45-Degree Leg Press Sled",
+      "file": "leg-press.gif",
+      "primary": [
+        "quads",
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/371/01bbfa4a-634b-483c-a111-9e5cd904832a.mp4"
+    },
+    {
+      "name": "Seated Leg Extension Machine",
+      "group": "Legs",
+      "equipment": "Machine: Quad Extension Machine",
+      "file": "leg-extension.gif",
+      "primary": [
+        "quads"
+      ],
+      "secondary": [],
+      "source": "gymsync"
+    },
+    {
+      "name": "Lying Hamstring Curl Machine",
+      "group": "Legs",
+      "equipment": "Machine: Prone Leg Curl Machine",
+      "file": "leg-curl.gif",
+      "primary": [
+        "hamstrings"
+      ],
+      "secondary": [
+        "calves"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/365/38db5fc0-9bbc-4747-bb97-aed6d9d9e999.mp4"
+    },
+    {
+      "name": "Standing Calf Raise Machine",
+      "group": "Legs",
+      "equipment": "Machine: Standing Calf Machine",
+      "file": "calf-raise.gif",
+      "primary": [
+        "calves"
+      ],
+      "secondary": [],
+      "source": "gymsync"
+    },
+    {
+      "name": "Hack Squat Machine",
+      "group": "Legs",
+      "equipment": "Machine: Linear Hack Squat Sled",
+      "file": "hack-squat.gif",
+      "primary": [
+        "quads",
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/1414/c2928ee4-f89a-458c-aa44-eadc36049a17.mp4"
+    },
+    {
+      "name": "Seated Shoulder Press Machine",
+      "group": "Shoulders",
+      "equipment": "Machine: Overhead Press Machine",
+      "file": "shoulder-press.gif",
+      "primary": [
+        "frontDelts",
+        "sideDelts"
+      ],
+      "secondary": [
+        "triceps"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/543/4f3465ab-8ff8-445b-960e-8ac67ca53772.mp4"
+    },
+    {
+      "name": "Rear Delt Reverse Fly Machine",
+      "group": "Shoulders",
+      "equipment": "Machine: Rear Delt / Pec Deck Machine",
+      "file": "reverse-fly.gif",
+      "primary": [
+        "rearDelts"
+      ],
+      "secondary": [
+        "upperBack"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/1775/a0d24896-15c7-402b-ab00-3c8289b62615.mp4"
+    },
+    {
+      "name": "Cable Lateral Raise",
+      "group": "Shoulders",
+      "equipment": "Machine: Dual Adjustable Pulley Tower",
+      "file": "lateral-raise.gif",
+      "primary": [
+        "sideDelts"
+      ],
+      "secondary": [
+        "traps"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/349/c4f0a4e3-fac5-427e-952e-32f68f759730.mp4"
+    },
+    {
+      "name": "Cable Rope Tricep Pushdown",
+      "group": "Arms",
+      "equipment": "Machine: High Pulley Cable Station",
+      "file": "rope-pushdown.gif",
+      "primary": [
+        "triceps"
+      ],
+      "secondary": [],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/1900/007caf9d-6be0-4e9e-8b72-577a666d23e5.MP4"
+    },
+    {
+      "name": "Seated Preacher Curl Machine",
+      "group": "Arms",
+      "equipment": "Machine: Bicep Preacher Curl Machine",
+      "file": "preacher.gif",
+      "primary": [
+        "biceps"
+      ],
+      "secondary": [
+        "forearms"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/465/994a909a-8780-4685-a131-d40075b010bf.mp4"
+    },
+    {
+      "name": "Low-Pulley Cable Bicep Curl",
+      "group": "Arms",
+      "equipment": "Machine: Low Pulley Cable Station",
+      "file": "cable-curl.gif",
+      "primary": [
+        "biceps"
+      ],
+      "secondary": [
+        "forearms"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Captain's Chair Knee Raise",
+      "group": "Core",
+      "equipment": "Machine: Captain's Chair / Roman Chair",
+      "file": "knee-raise.gif",
+      "primary": [
+        "hipFlexors"
+      ],
+      "secondary": [
+        "abs"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Seated Ab Crunch Machine",
+      "group": "Core",
+      "equipment": "Machine: Abdominal Crunch Machine",
+      "file": "ab-crunch.gif",
+      "primary": [
+        "abs"
+      ],
+      "secondary": [
+        "obliques"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Treadmill Incline Power Walk / Jog",
+      "group": "Full Body",
+      "equipment": "Machine: Motorized Gym Treadmill",
+      "file": "incline-walk.gif",
+      "primary": [
+        "glutes",
+        "quads",
+        "calves"
+      ],
+      "secondary": [
+        "hamstrings"
+      ],
+      "source": "gymsync",
+      "variant": "Incline walk"
+    },
+    {
+      "name": "Stationary Rowing Ergometer",
+      "group": "Full Body",
+      "equipment": "Machine: Indoor Concept Rower",
+      "file": "rowing.gif",
+      "primary": [
+        "quads",
+        "glutes",
+        "lats"
+      ],
+      "secondary": [
+        "hamstrings",
+        "upperBack",
+        "biceps"
+      ],
+      "source": "repdb",
+      "url": "https://repdb.co/exercise-animations/"
+    },
+    {
+      "name": "Push-Up",
+      "group": "Chest",
+      "equipment": "Bodyweight",
+      "file": "push-up.gif",
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "triceps",
+        "frontDelts",
+        "abs"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Bodyweight Air Squat",
+      "group": "Legs",
+      "equipment": "Bodyweight",
+      "file": "air-squat.gif",
+      "primary": [
+        "quads",
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings",
+        "abs"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Forward Walking Lunge",
+      "group": "Legs",
+      "equipment": "Bodyweight",
+      "file": "lunge.gif",
+      "primary": [
+        "quads",
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings",
+        "calves"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Forearm Plank Hold",
+      "group": "Core",
+      "equipment": "Bodyweight",
+      "file": "plank.gif",
+      "primary": [
+        "abs",
+        "obliques"
+      ],
+      "secondary": [
+        "glutes",
+        "frontDelts"
+      ],
+      "source": "gymsync",
+      "hold": true
+    },
+    {
+      "name": "Bicycle Crunches",
+      "group": "Core",
+      "equipment": "Bodyweight",
+      "file": "bicycle.gif",
+      "primary": [
+        "abs",
+        "obliques"
+      ],
+      "secondary": [
+        "hipFlexors"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Dumbbell Goblet Squat",
+      "group": "Legs",
+      "equipment": "Dumbbells",
+      "file": "goblet-squat.gif",
+      "primary": [
+        "quads",
+        "glutes"
+      ],
+      "secondary": [
+        "abs",
+        "hamstrings"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Flat Dumbbell Chest Press",
+      "group": "Chest",
+      "equipment": "Dumbbells",
+      "file": "dumbbell-press.gif",
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "triceps",
+        "frontDelts"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/75/80b9ff28-2c65-4c3d-8dfd-ed573ed60d2c.MP4"
+    },
+    {
+      "name": "One-Arm Dumbbell Row",
+      "group": "Back",
+      "equipment": "Dumbbells",
+      "file": "dumbbell-row.gif",
+      "primary": [
+        "lats",
+        "upperBack"
+      ],
+      "secondary": [
+        "biceps",
+        "rearDelts"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Seated Dumbbell Shoulder Press",
+      "group": "Shoulders",
+      "equipment": "Dumbbells",
+      "file": "dumbbell-shoulder.gif",
+      "primary": [
+        "frontDelts",
+        "sideDelts"
+      ],
+      "secondary": [
+        "triceps"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/567/73530bff-ee9d-4334-b62a-c91ba8357f0e.mp4"
+    },
+    {
+      "name": "Alternating Dumbbell Bicep Curl",
+      "group": "Arms",
+      "equipment": "Dumbbells",
+      "file": "dumbbell-curl.gif",
+      "primary": [
+        "biceps"
+      ],
+      "secondary": [
+        "forearms"
+      ],
+      "source": "gymsync"
+    },
+    {
+      "name": "Barbell Bench Press",
+      "group": "Chest",
+      "equipment": "Barbell",
+      "file": "bench-press.gif",
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "triceps",
+        "frontDelts"
+      ],
+      "source": "wger",
+      "url": "https://wger.de/media/exercise-video/73/332ccc3a-dd4d-4f75-b8b3-ef9dac393f66.mp4"
+    }
+  ]
+}

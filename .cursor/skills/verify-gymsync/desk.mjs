@@ -66,6 +66,24 @@ export async function drive(page, db, proof) {
 
   await navigate(/^Dashboard$/)
   const saved = await verifyDashboardRenewal(page, passes, capture, cycles)
+  await navigate(/^Workouts Hub/)
+  await page.getByRole('img', { name: / demonstration$/ }).waitFor()
+  await page.getByRole('tab', { name: 'Exercise Library' }).click()
+  await button(/^Push-Up$/).click()
+  await page.getByRole('img', { name: 'Push-Up demonstration' }).waitFor()
+  await button(/^Play$/).click()
+  await button(/^Pause$/).click()
+  await button(/^Expand demonstration$/).click()
+  await form.getByRole('img', { name: 'Push-Up demonstration' }).waitFor()
+  await page.keyboard.press('Escape')
+  await form.waitFor({ state: 'hidden' })
+  await button(/^Play$/).waitFor()
+  await capture('09-exercise-demo')
+
+  await page.route('**/demos/air-squat.gif', route => route.abort())
+  await button(/^Bodyweight Air Squat$/).click()
+  await page.getByText(/Demo unavailable/).waitFor()
+  await page.getByRole('heading', { name: 'Form notes' }).waitFor()
   writeFileSync(join(proof, 'sqlite.json'), JSON.stringify({ user, cycles: saved, visit, stations, plan }, null, 2))
 }
 

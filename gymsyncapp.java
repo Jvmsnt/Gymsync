@@ -58,6 +58,7 @@ public final class gymsyncapp extends JFrame {
     private final JPanel rootContainer = new JPanel(rootCardLayout);
     private User currentUser;
 
+    // Window title, database, errors
     public gymsyncapp() {
         super("GymSync - Fitness & Membership App");
         this.repo = new DataRepository();
@@ -70,6 +71,7 @@ public final class gymsyncapp extends JFrame {
             if (error instanceof UncheckedIOException) System.exit(1);
         });
 
+        // Window behavior, dimensions, screen placement, and background
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1280, 820);
         setMinimumSize(new Dimension(1080, 720));

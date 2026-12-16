@@ -5,7 +5,4 @@ export default defineConfig({
   extends: [cloudflare],
   env: cloudflare.env,
   ignorePatterns: [...cloudflare.ignorePatterns, 'dist/**'],
-  rules: {
-    'react/set-state-in-effect': 'off',
-  },
 })

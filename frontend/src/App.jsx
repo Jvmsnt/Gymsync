@@ -166,6 +166,7 @@ export default function App() {
   }
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- Refresh the workspace after sign-in.
     if (user) {void loadWorkspaceData()}
   }, [user])
 
@@ -676,6 +677,7 @@ export default function App() {
         />
 
         <MemberFormModal
+          key={memberModalOpen}
           open={memberModalOpen}
           member={editingMember}
           prefillMember={prefillMember}
@@ -1135,10 +1137,7 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
 function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
   const isNew = !member
   const isUpgrade = isNew && !!prefillMember?.fromWalkInId
-  const [form, setForm] = useState({})
-
-  useEffect(() => {
-    setForm(
+  const [form, setForm] = useState(() =>
       member
         ? {
             ...member,
@@ -1163,8 +1162,7 @@ function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
             birthdate: '',
             address: '',
           }
-    )
-  }, [member, prefillMember, open])
+  )
 
   const rateFeeMap = { Regular: 1000, Student: 850, Senior: 800, PWD: 800 }
   const currentRate = form.discountType || 'Regular'
@@ -1339,7 +1337,7 @@ function WorkoutsHubView({ isAdmin, members }) {
       </div>
 
       <TabsContent value="coach">
-        <WorkoutCoachView members={members} />
+        <WorkoutCoachView key={members.length > 0} members={members} />
       </TabsContent>
       {isAdmin && (
         <TabsContent value="library">
@@ -1371,14 +1369,6 @@ function WorkoutCoachView({ members }) {
       .catch(/** @param {unknown} error */ (error) => toast.error(error instanceof Error ? error.message : String(error)))
   }, [])
 
-  useEffect(() => {
-    if (!memberId && members.length) {
-      setMemberId(String(members[0].userId))
-      if (members[0].fitnessLevel) {setLevel(members[0].fitnessLevel)}
-      if (members[0].fitnessGoal) {setGoal(members[0].fitnessGoal)}
-    }
-  }, [memberId, members])
-
   const selectedMember = members.find((m) => String(m.userId) === String(memberId)) || null
 
   const loadPlans = async (uid) => {
@@ -1395,6 +1385,7 @@ function WorkoutCoachView({ members }) {
   }
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- Reload plans when the selected member changes.
     void loadPlans(memberId)
   }, [memberId])
 
@@ -1646,6 +1637,7 @@ function WorkoutCoachView({ members }) {
       </div>
 
       <CustomPlanModal
+        key={customOpen}
         open={customOpen}
         member={selectedMember}
         exercises={exercises}
@@ -1673,21 +1665,12 @@ function CustomPlanModal({ open, member, exercises, onClose, onSaved }) {
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
   const [goal, setGoal] = useState('')
   const [dayOfWeek, setDayOfWeek] = useState('Monday')
-  const [exerciseId, setExerciseId] = useState('')
+  const [selection, setExerciseId] = useState('')
+  const exerciseId = selection || (exercises[0] ? String(exercises[0].exerciseId) : '')
   const [sets, setSets] = useState('3')
   const [reps, setReps] = useState('10-12')
   const [items, setItems] = useState([])
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    if (!open) {return}
-    setGoal('')
-    setDayOfWeek('Monday')
-    setExerciseId(exercises[0] ? String(exercises[0].exerciseId) : '')
-    setSets('3')
-    setReps('10-12')
-    setItems([])
-  }, [open, exercises])
 
   const addDraftExercise = () => {
     const matched = exercises.find((e) => String(e.exerciseId) === String(exerciseId))
@@ -1907,6 +1890,7 @@ function ExerciseLibraryView() {
   }
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- Fetch the exercise catalog on mount.
     void load()
   }, [])
 
@@ -2028,7 +2012,7 @@ function ExerciseLibraryView() {
         </div>
       </div>
 
-      <ExerciseModal open={modalOpen} exercise={editing} onClose={() => setModalOpen(false)} onSaved={() => { setModalOpen(false); void load() }} />
+      <ExerciseModal key={modalOpen} open={modalOpen} exercise={editing} onClose={() => setModalOpen(false)} onSaved={() => { setModalOpen(false); void load() }} />
 
       <ConfirmDialog
         open={!!exerciseToDelete}
@@ -2048,15 +2032,11 @@ function ExerciseLibraryView() {
 
 function ExerciseModal({ open, exercise, onClose, onSaved }) {
   const isEdit = !!exercise
-  const [form, setForm] = useState({})
-
-  useEffect(() => {
-    setForm(
+  const [form, setForm] = useState(() =>
       exercise
         ? { ...exercise }
         : { name: '', muscleGroup: 'Chest', difficulty: 'Beginner', equipment: 'Machine: Lat Pulldown Station', description: '' }
-    )
-  }, [exercise, open])
+  )
 
   const submit = async (e) => {
     e.preventDefault()
@@ -2233,6 +2213,7 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
   }
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- Fetch operator accounts on mount.
     void load()
   }, [])
 

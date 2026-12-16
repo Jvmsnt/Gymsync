@@ -32,6 +32,7 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
   useEffect(() => {
     if (!open || !member?.userId) {return}
     let active = true
+    // oxlint-disable-next-line react/set-state-in-effect -- Hide stale history while fetching the selected member.
     setHistoryLoading(true)
     fetch(`/api/members/${member.userId}/memberships`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed to load cycle history'))))

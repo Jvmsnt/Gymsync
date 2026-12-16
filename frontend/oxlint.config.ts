@@ -12,6 +12,5 @@ export default defineConfig({
     'react/button-has-type': 'off',
     'react/purity': 'off',
     'react/set-state-in-effect': 'off',
-    'unicorn/catch-error-name': 'off',
   },
 })

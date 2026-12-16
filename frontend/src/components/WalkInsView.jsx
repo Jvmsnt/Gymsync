@@ -96,8 +96,8 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
       setDiscountIdNo('')
       setRateType('Regular')
       await onRefresh()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     } finally {
       setSubmitting(false)
     }
@@ -110,8 +110,8 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
         description: `Checked out at ${res.walkIn.timeOut}`,
       })
       await onRefresh()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -122,8 +122,8 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
       if (!res.ok) {throw new Error(data.error || `Request failed (${res.status})`)}
       toast.success(`Removed walk-in #${w.walkinId}`)
       await onRefresh()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 

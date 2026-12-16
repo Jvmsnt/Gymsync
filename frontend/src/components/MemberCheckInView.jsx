@@ -119,8 +119,8 @@ export function MemberCheckInView({
         })
       }
       setQuery('')
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     } finally {
       setCheckingIn(false)
     }
@@ -143,8 +143,8 @@ export function MemberCheckInView({
         onSelectCheckInId?.(nextActive ? nextActive.checkinId : null)
       }
       await onRefresh()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 

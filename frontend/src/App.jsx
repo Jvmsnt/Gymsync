@@ -157,8 +157,8 @@ export default function App() {
       setReport(rRes)
       setDrawerMember((prev) => (prev ? list.find((m) => m.userId === prev.userId) || null : null))
       return list
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message)
       return null
     }
   }
@@ -182,8 +182,8 @@ export default function App() {
           },
         },
       })
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -194,8 +194,8 @@ export default function App() {
       setDrawerOpen(false)
       setDrawerMember(null)
       await loadWorkspaceData()
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -631,8 +631,8 @@ export default function App() {
               setDrawerOpen(false)
               setActiveTab('checkin')
               toast.success(`Opened today's program for ${m.fullName}`)
-            } catch (err) {
-              toast.error(err.message)
+            } catch (error) {
+              toast.error(error.message)
             }
           }}
         />
@@ -707,8 +707,8 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
         body: JSON.stringify({ username: u, password: p }),
       })
       onSuccess(data.user)
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     } finally {
       setLoading(false)
     }
@@ -1184,8 +1184,8 @@ function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
         toast.success(`Updated profile for ${form.firstName} ${form.lastName}`)
       }
       onSaved()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -1364,7 +1364,7 @@ function WorkoutCoachView({ members }) {
   useEffect(() => {
     api('/api/exercises')
       .then((res) => setExercises(res.exercises || []))
-      .catch((e) => toast.error(e.message))
+      .catch((error) => toast.error(error.message))
   }, [])
 
   useEffect(() => {
@@ -1385,8 +1385,8 @@ function WorkoutCoachView({ members }) {
       setPlans(list)
       setPlanId(list[0] ? String(list[0].workoutPlanId) : '')
       setSelectedEx(null)
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -1414,8 +1414,8 @@ function WorkoutCoachView({ members }) {
       toast.success('Generated training split', { description: res.plan.goal })
       await loadPlans(memberId)
       setPlanId(String(res.plan.workoutPlanId))
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message)
     } finally {
       setGenerating(false)
     }
@@ -1428,8 +1428,8 @@ function WorkoutCoachView({ members }) {
       toast.success(`Removed Plan #${activePlan.workoutPlanId}`)
       setDeleteDialogOpen(false)
       await loadPlans(memberId)
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -1738,8 +1738,8 @@ function CustomPlanModal({ open, member, exercises, onClose, onSaved }) {
       })
       toast.success('Saved custom workout plan', { description: res.plan.goal })
       onSaved(res.plan)
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     } finally {
       setSaving(false)
     }
@@ -1897,8 +1897,8 @@ function ExerciseLibraryView() {
       const data = await api('/api/exercises')
       setExercises(data.exercises || [])
       if (!selectedId && data.exercises?.length) {setSelectedId(data.exercises[0].exerciseId)}
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -1920,8 +1920,8 @@ function ExerciseLibraryView() {
       await api(`/api/exercises/${ex.exerciseId}`, { method: 'DELETE' })
       toast.success(`Deleted ${ex.name}`)
       load()
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -2065,8 +2065,8 @@ function ExerciseModal({ open, exercise, onClose, onSaved }) {
         toast.success(`Added ${form.name}`)
       }
       onSaved()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -2223,8 +2223,8 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
     try {
       const res = await api('/api/staff')
       setUsers(res.users || [])
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -2268,8 +2268,8 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
       setEditingUser(null)
       setForm(EMPTY_FORM)
       load()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 
@@ -2279,8 +2279,8 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
       await api(`/api/staff/${u.userId}`, { method: 'DELETE' })
       toast.success(`Deleted @${u.username}`)
       load()
-    } catch (err) {
-      toast.error(err.message)
+    } catch (error) {
+      toast.error(error.message)
     }
   }
 

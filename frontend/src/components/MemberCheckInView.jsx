@@ -45,10 +45,10 @@ export function MemberCheckInView({
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
-    const tickTimer = setInterval(() => setNow(new Date()), 30000)
+    const tickTimer = setInterval(() => setNow(new Date()), 30_000)
     const syncTimer = setInterval(() => {
       onRefresh?.()
-    }, 60000)
+    }, 60_000)
     return () => {
       clearInterval(tickTimer)
       clearInterval(syncTimer)

@@ -1,3 +1,4 @@
+import { rateName, discountLabel } from '@/lib/rateLabels'
 import { api, postJson } from '@/lib/api'
 import React, { useMemo, useState } from 'react'
 import NumberFlow from '@number-flow/react'
@@ -19,14 +20,9 @@ import {
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { cn } from '@/lib/utils'
 
-const WALKIN_RATES = [
-  { id: 'Regular', label: 'Regular', fee: 100, needsId: false },
-  { id: 'Student', label: 'Student (15% Off)', fee: 85, needsId: true, idLabel: 'Student ID No. *', idPlaceholder: 'e.g., 2024-00418-IC-0' },
-  { id: 'Senior', label: 'Senior Citizen (20% Off)', fee: 80, needsId: true, idLabel: 'Senior Citizen ID No. *', idPlaceholder: 'e.g., OSCA-44102' },
-  { id: 'PWD', label: 'PWD (20% Off)', fee: 80, needsId: true, idLabel: 'PWD ID No. *', idPlaceholder: 'e.g., PWD-0421-883' },
-]
+const idExamples = { Student: '2024-00418-IC-0', Senior: 'OSCA-44102', PWD: 'PWD-0421-883' }
 
-export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgradeToMonthly }) {
+export function WalkInsView({ rates, now, walkIns, stats, isAdmin, onRefresh, onUpgradeToMonthly }) {
   const [fullName, setFullName] = useState('')
   const [contactNo, setContactNo] = useState('')
   const [notes, setNotes] = useState('')
@@ -38,7 +34,7 @@ export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgrade
   const [search, setSearch] = useState('')
   const [visitToDelete, setVisitToDelete] = useState(null)
 
-  const selectedRate = WALKIN_RATES.find((r) => r.id === rateType) || WALKIN_RATES[0]
+  const selectedRate = rates.find((r) => r.id === rateType) || rates[0]
 
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
@@ -80,7 +76,6 @@ export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgrade
         notes: notes.trim(),
         discountType: selectedRate.id,
         discountIdNo: selectedRate.needsId ? discountIdNo.trim() : '',
-        feePaid: String(selectedRate.fee),
       })
       toast.success(`Checked in ${res.walkIn.fullName} (${res.walkIn.discountType})`, {
         description: `Day pass ₱${Number(res.walkIn.feePaid).toFixed(0)} logged at ${res.walkIn.timeIn}`,
@@ -118,6 +113,10 @@ export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgrade
     } catch (error) {
       toast.error(error.message)
     }
+  }
+
+  if (!selectedRate) {
+    return <p>Waiting for rates. Use Sync roster to retry.</p>
   }
 
   return (
@@ -188,7 +187,7 @@ export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgrade
 
         <form onSubmit={checkInGuest} className="space-y-4">
           <div className="flex flex-wrap gap-2">
-            {WALKIN_RATES.map((rate) => {
+            {rates.map((rate) => {
               const active = rateType === rate.id
               return (
                 <button
@@ -207,7 +206,7 @@ export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgrade
                       : 'border-input bg-surface-2 text-foreground hover:bg-surface-3'
                   )}
                 >
-                  {rate.label} · ₱{rate.fee}
+                  {rateName(rate)}{discountLabel(rate)} · ₱{rate.fee}
                 </button>
               )
             })}
@@ -231,11 +230,11 @@ export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgrade
               <div className="md:col-span-4 space-y-1.5">
                 <Label htmlFor="walkin-id-no" className="text-xs font-semibold uppercase tracking-wider text-[#F59E0B] flex items-center gap-1.5">
                   <IdCard className="h-3.5 w-3.5" />
-                  {selectedRate.idLabel}
+                  {selectedRate.id} ID No. *
                 </Label>
                 <Input
                   id="walkin-id-no"
-                  placeholder={selectedRate.idPlaceholder}
+                  placeholder={`e.g., ${idExamples[selectedRate.id]}`}
                   value={discountIdNo}
                   onChange={(e) => setDiscountIdNo(e.target.value)}
                   className="h-11 text-base font-mono bg-surface-2 border-input"

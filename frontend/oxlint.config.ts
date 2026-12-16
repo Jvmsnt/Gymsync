@@ -18,7 +18,6 @@ export default defineConfig({
     'react/set-state-in-effect': 'off',
     'unicorn/catch-error-name': 'off',
     'unicorn/prefer-at': 'off',
-    'unicorn/prefer-node-protocol': 'off',
     'unicorn/prefer-string-replace-all': 'off',
   },
 })

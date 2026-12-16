@@ -75,6 +75,7 @@ public final class gymsyncapp extends JFrame {
     private final JPanel rootContainer = new JPanel(rootCardLayout);
     private User currentUser;
 
+    // Window title, database, errors
     public gymsyncapp() {
         super("GymSync - Fitness & Membership App");
         this.repo = new DataRepository();
@@ -87,6 +88,7 @@ public final class gymsyncapp extends JFrame {
             if (error instanceof UncheckedIOException) System.exit(1);
         });
 
+        
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1280, 820);
         setMinimumSize(new Dimension(1080, 720));
@@ -121,14 +123,14 @@ public final class gymsyncapp extends JFrame {
         public String getFullName() {
             return firstName + " " + lastName;
         }
-
+        
         public String getInitials() {
             String f = (firstName != null && !firstName.isEmpty()) ? firstName.substring(0, 1).toUpperCase() : "G";
             String l = (lastName != null && !lastName.isEmpty()) ? lastName.substring(0, 1).toUpperCase() : "S";
             return f + l;
         }
     }
-
+    
     public static class Membership {
         static final Comparator<Membership> BY_END_DATE = Comparator
                 .comparing((Membership m) -> m.endDate).thenComparingInt(m -> m.membershipId);
@@ -151,7 +153,6 @@ public final class gymsyncapp extends JFrame {
             return ChronoUnit.DAYS.between(referenceDate, endDate);
         }
     }
-
     public static class Exercise {
         public int exerciseId;
         public String name;

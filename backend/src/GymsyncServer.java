@@ -457,12 +457,7 @@ public final class GymsyncServer {
     private boolean handleMemberRoutes(HttpExchange ex, String method, String path, boolean isAdmin) throws IOException {
         if ("/api/members".equals(path)) {
             if ("GET".equals(method)) {
-                LocalDate today = LocalDate.now();
-                List<GymsyncCodec.RawJson> items = new ArrayList<>();
-                for (User m : repo.getMembers()) {
-                    items.add(responses.memberDetail(m, today));
-                }
-                sendJson(ex, 200, GymsyncCodec.obj("members", GymsyncCodec.arr(items)));
+                sendJson(ex, 200, GymsyncCodec.obj("members", responses.members(LocalDate.now())));
                 return true;
             }
             if ("POST".equals(method)) {
@@ -765,33 +760,18 @@ public final class GymsyncServer {
         }
         LocalDate today = LocalDate.now();
         List<GymsyncCodec.RawJson> items = new ArrayList<>();
-        for (User m : repo.getMembers()) {
-            Membership latest = repo.getLatestMembership(m.userId);
-            String status = latest != null ? latest.getComputedStatus(today) : "Expired";
-            long days = latest != null ? latest.getDaysRemaining(today) : -999;
-            if ("Expired".equalsIgnoreCase(status)) {
-                items.add(GymsyncCodec.obj(
-                        "userId", m.userId,
-                        "fullName", m.getFullName(),
-                        "contactNo", m.contactNo,
-                        "emergencyContact", (m.emergencyContactName != null ? m.emergencyContactName : "N/A")
-                                + " (" + (m.emergencyContactNo != null ? m.emergencyContactNo : "N/A") + ")",
-                        "endDate", latest != null ? latest.endDate.toString() : "None",
-                        "alertStatus", "Expired",
-                        "timeline", latest != null ? Math.abs(days) + " days overdue" : "No pass"
-                ));
-            } else if (days >= 0 && days <= 7) {
-                items.add(GymsyncCodec.obj(
-                        "userId", m.userId,
-                        "fullName", m.getFullName(),
-                        "contactNo", m.contactNo,
-                        "emergencyContact", (m.emergencyContactName != null ? m.emergencyContactName : "N/A")
-                                + " (" + (m.emergencyContactNo != null ? m.emergencyContactNo : "N/A") + ")",
-                        "endDate", latest.endDate.toString(),
-                        "alertStatus", "Expiring Soon",
-                        "timeline", days + " days remaining"
-                ));
-            }
+        for (var alert : MembershipAlert.from(repo, today)) {
+            var m = alert.member();
+            items.add(GymsyncCodec.obj(
+                    "userId", m.userId,
+                    "fullName", m.getFullName(),
+                    "contactNo", m.contactNo,
+                    "emergencyContact", Objects.toString(m.emergencyContactName, "N/A")
+                            + " (" + Objects.toString(m.emergencyContactNo, "N/A") + ")",
+                    "endDate", alert.endDate(),
+                    "alertStatus", alert.status(),
+                    "timeline", alert.timeline()
+            ));
         }
         sendJson(ex, 200, GymsyncCodec.obj("alerts", GymsyncCodec.arr(items)));
         return true;
@@ -1273,12 +1253,10 @@ public final class GymsyncServer {
             if (byId != null) return byId;
         }
         String lower = clean.toLowerCase(Locale.ROOT);
+        List<User> matches = new ArrayList<>();
         for (User m : repo.getMembers()) {
             if (m.username != null && m.username.equalsIgnoreCase(lower)) return m;
             if (m.getFullName().equalsIgnoreCase(lower)) return m;
-        }
-        List<User> matches = new ArrayList<>();
-        for (User m : repo.getMembers()) {
             if (m.getFullName().toLowerCase(Locale.ROOT).contains(lower)
                     || (m.username != null && m.username.toLowerCase(Locale.ROOT).contains(lower))) {
                 matches.add(m);

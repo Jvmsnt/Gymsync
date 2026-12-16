@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -28,11 +28,8 @@ async function launch() {
   execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--outDir', dist],
     { cwd: join(root, 'frontend'), stdio: 'inherit' })
   const lib = join(root, 'lib/*')
-  const sources = existsSync(join(root, 'sources.txt'))
-    ? ['@sources.txt']
-    : readdirSync(root).filter(file => file.endsWith('.java') && file !== 'GymsyncTest.java')
   execFileSync('javac', ['--release', '17', '-encoding', 'UTF-8', '-d', classes, '-cp', lib,
-    ...sources], { cwd: root })
+    '@sources.txt'], { cwd: root })
   server = spawn('java', ['-Dgymsync.port=0', '-Dgymsync.store.file=desk.dat',
     '-Dgymsync.db.url=jdbc:sqlite:' + dbFile, '-Dgymsync.dist=' + dist,
     '-cp', [classes, driver, lib].join(delimiter), 'GymsyncServer', '--headless'],
@@ -77,6 +74,7 @@ try {
   await page.getByPlaceholder('Enter password').fill(password)
   await page.getByRole('button', { name: 'Open Desk Console' }).click()
   await page.locator('aside').getByRole('button', { name: /^Members\b/ }).waitFor()
+  await page.getByRole('main', { name: 'Dashboard' }).getByRole('searchbox').waitFor()
   await doctor(url)
   if (!process.argv.includes('--doctor')) await drive(page, db, proof)
   writeFileSync(join(proof, 'passed.txt'), process.argv.includes('--doctor') ? 'doctor' : 'desk')

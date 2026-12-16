@@ -17,11 +17,10 @@ record MembershipReport(int active, int expired, List<Expiry> expiring,
 
     static MembershipReport summarize(List<User> members,
                                       List<Membership> passes, LocalDate today) {
-        Map<Integer, Membership> latest = new HashMap<>();
+        var latest = Membership.latestByMember(passes);
         Map<YearMonth, Month> months = new TreeMap<>(Comparator.reverseOrder());
         double revenue = 0;
         for (var pass : passes) {
-            latest.merge(pass.userId, pass, java.util.function.BinaryOperator.maxBy(Membership.BY_END_DATE));
             revenue += pass.feePaid;
             if (pass.startDate != null) {
                 months.merge(YearMonth.from(pass.startDate), new Month(1, pass.feePaid), Month::plus);

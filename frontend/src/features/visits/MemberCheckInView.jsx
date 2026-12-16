@@ -1,3 +1,5 @@
+import { useClock } from '@/lib/useClock'
+import { visitDate } from './visitDate'
 import { postJson } from '@/lib/api'
 import React, { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -43,26 +45,14 @@ export function MemberCheckInView({
   const [query, setQuery] = useState('')
   const [splitDay, setSplitDay] = useState('Auto')
   const [checkingIn, setCheckingIn] = useState(false)
-  const [now, setNow] = useState(() => new Date())
+  const now = useClock(30_000)
 
   useEffect(() => {
-    const tickTimer = setInterval(() => setNow(new Date()), 30_000)
-    const syncTimer = setInterval(() => {
-      onRefresh?.()
-    }, 60_000)
-    return () => {
-      clearInterval(tickTimer)
-      clearInterval(syncTimer)
-    }
+    const syncTimer = setInterval(() => onRefresh?.(), 60_000)
+    return () => clearInterval(syncTimer)
   }, [onRefresh])
 
-  const todayIso = useMemo(() => {
-    const y = now.getFullYear()
-    const m = String(now.getMonth() + 1).padStart(2, '0')
-    const day = String(now.getDate()).padStart(2, '0')
-    return `${y}-${m}-${day}`
-  }, [now])
-
+  const todayIso = visitDate(now)
   const nowMin = now.getHours() * 60 + now.getMinutes()
 
   const todaysActive = useMemo(

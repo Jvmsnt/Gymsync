@@ -1,6 +1,10 @@
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BinaryOperator;
 
 public class Membership {
     static final Comparator<Membership> BY_END_DATE = Comparator
@@ -13,6 +17,13 @@ public class Membership {
     public double feePaid = RateTier.REGULAR.monthly;
     public LocalDate startDate;
     public LocalDate endDate;
+
+    static Map<Integer, Membership> latestByMember(List<Membership> passes) {
+        Map<Integer, Membership> latest = new HashMap<>();
+        var newer = BinaryOperator.maxBy(BY_END_DATE);
+        for (var pass : passes) latest.merge(pass.userId, pass, newer);
+        return latest;
+    }
 
     public String getComputedStatus(LocalDate referenceDate) {
         if (endDate == null) return "Expired";

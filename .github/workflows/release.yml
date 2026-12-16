@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - '*.java'
+      - 'backend/**/*.java'
       - 'sources.txt'
       - 'test.sh'
       - 'gymsync_database_schema_and_seed.sql'
@@ -47,7 +47,7 @@ jobs:
         run: |
           curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/xerial/sqlite-jdbc/3.49.1.0/sqlite-jdbc-3.49.1.0.jar -o test-build/sqlite.jar
           echo '5c8609d2ca341deb8c6f71778974b5ba4995c7d32d7c7c89d9392a3e72c39291  test-build/sqlite.jar' | sha256sum -c -
-          javac --release 17 -cp "test-build:lib/*" -d test-build SQLiteRegression.java
+          javac --release 17 -cp "test-build:lib/*" -d test-build backend/test/SQLiteRegression.java
           java -ea -cp "test-build:lib/*:test-build/sqlite.jar" SQLiteRegression
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run lint
@@ -100,7 +100,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path test-build | Out-Null
-          javac --release 17 -encoding UTF-8 -Xlint:all -d test-build -cp "lib/*" "@sources.txt" GymsyncTest.java
+          javac --release 17 -encoding UTF-8 -Xlint:all -d test-build -cp "lib/*" "@sources.txt" backend/test/GymsyncTest.java
           if ($LASTEXITCODE -ne 0) { throw "Test compilation failed with exit code $LASTEXITCODE" }
           java -ea "-Dfile.encoding=UTF-8" "-Dgymsync.store.file=memory" -cp "test-build;lib/*" GymsyncTest
           if ($LASTEXITCODE -ne 0) { throw "GymsyncTest failed with exit code $LASTEXITCODE" }

@@ -4,9 +4,7 @@ import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
-export function ExpiryAlertsView({ members, onRenewMember }) {
-  const alerts = members.filter((m) => m.status !== 'Active' || (m.daysRemaining >= 0 && m.daysRemaining <= 7))
-
+export function ExpiryAlertsView({ alerts, onRenewMember }) {
   return (
     <div className="space-y-5">
       <div>

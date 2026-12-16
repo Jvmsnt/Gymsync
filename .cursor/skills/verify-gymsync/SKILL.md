@@ -16,11 +16,11 @@ export SQLITE_JAR="$skill/node_modules/sqlite-jdbc.jar"
 curl -fsSL https://repo.maven.apache.org/maven2/org/xerial/sqlite-jdbc/3.49.1.0/sqlite-jdbc-3.49.1.0.jar -o "$SQLITE_JAR"
 ```
 
-In a new shell set SQLITE_JAR again or point it at an existing copy. Each invocation below compiles the checkout into a new temporary directory, launches Java on a loopback port assigned by the OS, creates a clean SQLite roster and signs into a fresh browser as the initial administrator. GymSync supplies the exercise library. The browser blocks off-origin resources, so external fonts can fall back to local fonts. Parallel runs use distinct databases, ports, profiles and evidence folders.
+In a new shell set SQLITE_JAR again or point it at an existing copy. Each invocation below compiles the production files in `backend/src/` listed in `sources.txt` into a new temporary directory, launches Java on a loopback port assigned by the OS, creates a clean SQLite roster and signs into a fresh browser as the initial administrator. GymSync supplies the exercise library. The browser blocks off-origin resources, so external fonts can fall back to local fonts. Parallel runs use distinct databases, ports, profiles and evidence folders.
 
 ## Doctor
 
-Run `.cursor/skills/verify-gymsync/verify.mjs --doctor` to stop after sign-in and read-only checks. Require “Doctor passed” and exit 0. The check uses the spawned JVM's URL, compares the served index with the new build, verifies SQLite mode and the authenticated admin, and checks for seeded exercises. It never connects to an existing desk.
+Run `.cursor/skills/verify-gymsync/verify.mjs --doctor` to stop after sign-in and read-only checks. Require “Doctor passed” and exit 0. The check uses the spawned JVM's URL, compares the served index with the new build, waits for the dashboard search box after workspace loading, verifies SQLite mode and the authenticated admin, and checks for seeded exercises. It never connects to an existing desk.
 
 ## Drive
 

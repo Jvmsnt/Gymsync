@@ -1,3 +1,4 @@
+import { visitDate } from './visitDate'
 import { rateName, discountLabel } from '@/lib/rateLabels'
 import { api, postJson } from '@/lib/api'
 import React, { useMemo, useState } from 'react'
@@ -36,7 +37,7 @@ export function WalkInsView({ rates, now, walkIns, stats, isAdmin, onRefresh, on
 
   const selectedRate = rates.find((r) => r.id === rateType) || rates[0]
 
-  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const todayIso = visitDate(now)
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()

@@ -1,3 +1,4 @@
+import { isExpiring } from './renewals'
 import { useMemo, useState } from 'react'
 import { Search, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -21,7 +22,7 @@ export function DirectoryView({ members, onSelectMember, onNewMember }) {
       if (filter === 'expired' && m.status === 'Active') {
         return false
       }
-      if (filter === 'expiring' && !(m.status === 'Active' && m.daysRemaining >= 0 && m.daysRemaining <= 7)) {
+      if (filter === 'expiring' && !isExpiring(m)) {
         return false
       }
       if (!q) {
@@ -92,7 +93,7 @@ export function DirectoryView({ members, onSelectMember, onNewMember }) {
           <TableBody>
             {filtered.map((m) => {
               const isAct = m.status === 'Active'
-              const isExpSoon = isAct && m.daysRemaining >= 0 && m.daysRemaining <= 7
+              const isExpSoon = isExpiring(m)
               const rateType = m.discountType || 'Regular'
               return (
                 <TableRow

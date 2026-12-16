@@ -1,6 +1,6 @@
 # GymSync
 
-GymSync is a front-desk gym operations, membership, and workout-planning console built with a Java 17+ HTTP server ([GymsyncServer.java](GymsyncServer.java)), a React + Vite web frontend (`frontend/`), an optional Java Swing desktop mode ([gymsyncapp.java](gymsyncapp.java)), and a MySQL 8.0+ / SQLite JDBC repository.
+GymSync is a front-desk gym operations, membership, and workout-planning console built with a Java 17+ HTTP server ([GymsyncServer.java](backend/src/GymsyncServer.java)), a React + Vite web frontend (`frontend/`), an optional Java Swing desktop mode ([gymsyncapp.java](backend/src/gymsyncapp.java)), and a MySQL 8.0+ / SQLite JDBC repository.
 
 See the [exercise guide and media credits](Documentation/ExerciseDemos.md) for offline playback and the noncommercial rowing clip.
 
@@ -51,17 +51,29 @@ npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
+For live development, start the headless server, then run `npm --prefix frontend run dev`. Vite proxies `/api` to port 8080. Open `/dashboard.html` on the Vite server to preview the dashboard with synthetic data.
+
+## Project layout
+
+- [backend/src](backend/src) contains the shared Java models, persistence, HTTP server and Swing desktop. [backend/test](backend/test) contains the Java and SQLite suites.
+- [frontend/src/features](frontend/src/features) groups member, visit and workout views. Shared controls live in [components](frontend/src/components), and the HTTP client and workspace state live in [lib](frontend/src/lib).
+- [Documentation/archive](Documentation/archive) preserves the original roadmap and initial QA report as historical records.
+
 ## Where to change a rule
 
-- Both desks use the records in the Java source root. The Swing window lives in `gymsyncapp.java`. HTTP routing lives in `GymsyncServer.java`. Add production Java files to `sources.txt` for both launchers and the packaged build.
+- Both desks use the records in `backend/src/`. The Swing window lives in `gymsyncapp.java`. HTTP routing lives in `GymsyncServer.java`. Add production Java files to `sources.txt` for both launchers and the packaged build.
 - `RateTier` defines standard charges and proof requirements. The browser reads them from `/api/rates`. Existing manual walk-in fee overrides remain available.
 - `Renewal` previews the next pass. The desks send the preview revision when saving so an outdated confirmation cannot extend a pass twice. Older clients can still submit a renewal without a revision.
 - `CheckInPlanner` chooses the split day and station slots. `DataRepository` publishes the visit after validation. `VisitWrites` commits the generated plan, visit and slots together for JDBC.
 - `frontend/src/lib/workspace.js` retains confirmed member changes while individual datasets refresh.
 
+## Verification
+
+Follow [verify-gymsync](.cursor/skills/verify-gymsync/SKILL.md) for the Chromium desk journey using a disposable SQLite database. The runner checks the new build, signs in and compares visible changes with saved records.
+
 Run `./test.sh` for the Java suite. The optional SQLite regression uses a temporary database and a separate Xerial SQLite JDBC driver. After the Java suite, run these commands on Linux or macOS with the driver in `lib/`. The verification workflow pins the tested driver version and checksum.
 
 ```bash
-javac --release 17 -cp "test-build:lib/*" -d test-build SQLiteRegression.java
+javac --release 17 -cp "test-build:lib/*" -d test-build backend/test/SQLiteRegression.java
 java -ea -cp "test-build:lib/*" SQLiteRegression
 ```

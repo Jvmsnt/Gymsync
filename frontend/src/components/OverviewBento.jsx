@@ -31,7 +31,7 @@ function Queue({ members, due, onNavigate, onSelectMember, onRenewMember }) {
   const results = term ? members.filter(m =>
     m.fullName.toLowerCase().includes(term) || m.username.toLowerCase().includes(term) ||
     (id && String(m.userId).padStart(4, '0').includes(id))
-  ) : due
+  ) : [...due].sort((a, b) => Math.abs(a.daysRemaining) - Math.abs(b.daysRemaining))
 
   return (
     <section className={panel + ' @container'}>
@@ -153,11 +153,9 @@ function RateSummary({ report }) {
   )
 }
 
-export function OverviewBento({ now, members, report, walkInStats, checkInStats, activeReservations, onNavigate, onSelectMember, onRenewMember }) {
+export function OverviewBento({ now, members, due, report, walkInStats, checkInStats, activeReservations, onNavigate, onSelectMember, onRenewMember }) {
   const active = members.filter(m => m.status === 'Active').length
   const expired = members.length - active
-  const due = members.filter(m => m.status !== 'Active' || m.daysRemaining <= 7)
-    .sort((a, b) => Math.abs(a.daysRemaining) - Math.abs(b.daysRemaining))
   const minutes = now.getHours() * 60 + now.getMinutes()
   const stations = activeReservations.filter(r => r.endMinute > minutes).sort((a, b) => a.startMinute - b.startMinute).slice(0, 5)
 

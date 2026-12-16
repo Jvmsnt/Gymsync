@@ -7,7 +7,6 @@ export default defineConfig({
   ignorePatterns: [...cloudflare.ignorePatterns, 'dist/**'],
   rules: {
     'typescript/no-floating-promises': 'off',
-    'typescript/use-unknown-in-catch-callback-variable': 'off',
     'react-hooks/exhaustive-deps': 'off',
     'react/purity': 'off',
     'react/set-state-in-effect': 'off',

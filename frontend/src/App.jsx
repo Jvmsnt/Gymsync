@@ -1364,7 +1364,7 @@ function WorkoutCoachView({ members }) {
   useEffect(() => {
     api('/api/exercises')
       .then((res) => setExercises(res.exercises || []))
-      .catch((error) => toast.error(error.message))
+      .catch(/** @param {unknown} error */ (error) => toast.error(error instanceof Error ? error.message : String(error)))
   }, [])
 
   useEffect(() => {

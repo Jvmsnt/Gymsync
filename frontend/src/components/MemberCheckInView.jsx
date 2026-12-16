@@ -389,7 +389,7 @@ export function MemberCheckInView({
                   const isSelected = currentCheckIn?.checkinId === ci.checkinId
                   const reservations = ci.reservations || []
                   const nextRes =
-                    reservations.find((sr) => sr.endMinute > nowMin) || reservations[reservations.length - 1]
+                    reservations.find((sr) => sr.endMinute > nowMin) || reservations.at(-1)
                   return (
                     <div
                       key={ci.checkinId}

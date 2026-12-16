@@ -127,6 +127,28 @@ public final class gymsyncapp extends JFrame {
             String l = (lastName != null && !lastName.isEmpty()) ? lastName.substring(0, 1).toUpperCase() : "S";
             return f + l;
         }
+
+        User draft() {
+            User u = new User();
+            u.userId = this.userId;
+            u.username = this.username;
+            u.passwordHash = this.passwordHash;
+            u.role = this.role;
+            u.firstName = this.firstName;
+            u.lastName = this.lastName;
+            u.contactNo = this.contactNo;
+            u.birthdate = this.birthdate;
+            u.gender = this.gender;
+            u.address = this.address;
+            u.emergencyContactName = this.emergencyContactName;
+            u.emergencyContactNo = this.emergencyContactNo;
+            u.fitnessLevel = this.fitnessLevel;
+            u.discountType = this.discountType;
+            u.discountIdNo = this.discountIdNo;
+            u.fitnessGoal = this.fitnessGoal;
+            u.dateRegistered = this.dateRegistered;
+            return u;
+        }
     }
 
     public static class Membership {
@@ -137,7 +159,7 @@ public final class gymsyncapp extends JFrame {
         public int userId;
         public String discountType = "Regular";
         public String discountIdNo = "";
-        public double feePaid = 1000.0;
+        public double feePaid = RateTier.REGULAR.monthly;
         public LocalDate startDate;
         public LocalDate endDate;
 
@@ -250,6 +272,18 @@ public final class gymsyncapp extends JFrame {
         @Override
         public String toString() {
             return name + " [" + muscleGroup + " • " + (requiresMachine() ? "⚙ " + equipment : equipment) + "]";
+        }
+
+        Exercise draft() {
+            Exercise x = new Exercise();
+            x.exerciseId = this.exerciseId;
+            x.name = this.name;
+            x.muscleGroup = this.muscleGroup;
+            x.difficulty = this.difficulty;
+            x.equipment = this.equipment;
+            x.description = this.description;
+            x.customGifOrImagePath = this.customGifOrImagePath;
+            return x;
         }
     }
 
@@ -439,42 +473,20 @@ public final class gymsyncapp extends JFrame {
 
     public static class BusinessRules {
         public static String normalizeRateType(String raw) {
-            if (raw == null || raw.trim().isEmpty()) return "Regular";
-            String v = raw.trim();
-            if ("Regular".equalsIgnoreCase(v)) return "Regular";
-            if ("Student".equalsIgnoreCase(v)) return "Student";
-            if ("Senior".equalsIgnoreCase(v) || "Senior Citizen".equalsIgnoreCase(v)) return "Senior";
-            if ("PWD".equalsIgnoreCase(v)) return "PWD";
-            return null;
+            var tier = RateTier.parse(raw);
+            return tier == null ? null : tier.id;
         }
 
-        public static boolean requiresDiscountId(String rateType) {
-            return rateType != null && !"Regular".equalsIgnoreCase(rateType.trim());
+        public static boolean requiresDiscountId(String raw) {
+            return RateTier.forRecord(raw).needsId();
         }
 
-        public static double walkInFeeForRate(String rateType) {
-            String r = normalizeRateType(rateType);
-            if ("Student".equals(r)) return 85.0;
-            if ("Senior".equals(r) || "PWD".equals(r)) return 80.0;
-            return 100.0;
+        public static double walkInFeeForRate(String raw) {
+            return RateTier.forRecord(raw).walkIn;
         }
 
-        public static double monthlyFeeForRate(String rateType) {
-            String r = normalizeRateType(rateType);
-            if ("Student".equals(r)) return 850.0;
-            if ("Senior".equals(r) || "PWD".equals(r)) return 800.0;
-            return 1000.0;
-        }
-
-        public static LocalDate[] calculateRenewalDates(LocalDate latestEndDate, LocalDate renewalDate) {
-            LocalDate newStart;
-            if (latestEndDate != null && !latestEndDate.isBefore(renewalDate)) {
-                newStart = latestEndDate;
-            } else {
-                newStart = renewalDate;
-            }
-            LocalDate newEnd = newStart.plusMonths(1);
-            return new LocalDate[]{newStart, newEnd};
+        public static double monthlyFeeForRate(String raw) {
+            return RateTier.forRecord(raw).monthly;
         }
 
         public static WorkoutPlan generateRuleBasedPlan(
@@ -702,7 +714,7 @@ public final class gymsyncapp extends JFrame {
             return conn;
         }
 
-        private static final DateTimeFormatter WALKIN_TIME_FMT =
+        static final DateTimeFormatter WALKIN_TIME_FMT =
                 DateTimeFormatter.ofPattern("hh:mm a", Locale.US);
 
         final List<User> users = new ArrayList<>();
@@ -770,7 +782,7 @@ public final class gymsyncapp extends JFrame {
                                 && SecurityUtil.verifyPassword("admin123", user.passwordHash)) {
                             String password = initialPassword.get();
                             validateSetupPassword(password);
-                            saveUser(user, password);
+                            saveUser(user.draft(), password);
                         }
                     }
                 }
@@ -979,7 +991,7 @@ public final class gymsyncapp extends JFrame {
                         ps.setString(14, u.discountIdNo);
                         ps.setString(15, u.fitnessGoal);
                         ps.setInt(16, u.userId);
-                        ps.executeUpdate();
+                        if (ps.executeUpdate() != 1) throw new SQLException("Record no longer exists");
                     } catch (SQLException sqlEx) {
                         throw jdbcWriteError("saveUser(update)", sqlEx);
                     }
@@ -1009,7 +1021,7 @@ public final class gymsyncapp extends JFrame {
         }
 
         /**
-         * Automically registers a new member, issues their initial membership pass, and optionally
+         * Atomically registers a new member, issues their initial membership pass, and optionally
          * marks a walk-in visit as upgraded within a single JDBC transaction.
          */
         public Membership registerMemberWithPass(User u, String rawPassword, LocalDate startDate,
@@ -1125,24 +1137,21 @@ public final class gymsyncapp extends JFrame {
             }
         }
 
-        public Membership addMembership(int userId, LocalDate startDate, LocalDate endDate) {
-            User target = users.stream().filter(u -> u.userId == userId).findFirst().orElse(null);
-            String rateType = (target != null && target.discountType != null && !target.discountType.isEmpty())
-                    ? target.discountType : "Regular";
-            String idNo = target != null ? target.discountIdNo : "";
-            return addMembership(userId, startDate, endDate, rateType, idNo, BusinessRules.monthlyFeeForRate(rateType));
-        }
-
-        public Membership addMembership(int userId, LocalDate startDate, LocalDate endDate,
-                                        String discountType, String discountIdNo, double feePaid) {
+        synchronized Membership renew(int userId, LocalDate today, String expectedRevision) {
+            var member = users.stream().filter(u -> u.userId == userId && "Member".equalsIgnoreCase(u.role))
+                    .findFirst().orElseThrow(() -> new IllegalArgumentException("Member not found."));
+            var renewal = Renewal.preview(member, getLatestMembership(userId), today);
+            if (expectedRevision != null && !expectedRevision.equals(renewal.revision())) {
+                throw new ConcurrentModificationException("Pass changed. Refresh and review the new renewal dates.");
+            }
             Membership m = new Membership();
             m.membershipId = nextMembershipId++;
             m.userId = userId;
-            m.discountType = (discountType != null && !discountType.isEmpty()) ? discountType : "Regular";
-            m.discountIdNo = discountIdNo != null ? discountIdNo : "";
-            m.feePaid = Math.round(feePaid * 100.0) / 100.0;
-            m.startDate = startDate;
-            m.endDate = endDate;
+            m.discountType = renewal.tier().id;
+            m.discountIdNo = Objects.toString(member.discountIdNo, "");
+            m.feePaid = renewal.tier().monthly;
+            m.startDate = renewal.start();
+            m.endDate = renewal.end();
             if (jdbcAvailable) {
                 try (Connection conn = openConnection();
                      PreparedStatement ps = conn.prepareStatement(
@@ -1156,7 +1165,7 @@ public final class gymsyncapp extends JFrame {
                     ps.setString(7, m.endDate.toString());
                     ps.executeUpdate();
                 } catch (SQLException sqlEx) {
-                    throw jdbcWriteError("addMembership", sqlEx);
+                    throw jdbcWriteError("renew", sqlEx);
                 }
             }
             memberships.add(m);
@@ -1203,7 +1212,7 @@ public final class gymsyncapp extends JFrame {
                         ps.setString(4, ex.equipment);
                         ps.setString(5, ex.description);
                         ps.setInt(6, ex.exerciseId);
-                        ps.executeUpdate();
+                        if (ps.executeUpdate() != 1) throw new SQLException("Record no longer exists");
                     } catch (SQLException sqlEx) {
                         throw jdbcWriteError("saveExercise(update)", sqlEx);
                     }
@@ -1223,7 +1232,7 @@ public final class gymsyncapp extends JFrame {
                         }
                     }
                 }
-                String nextStation = stationLabel(ex.equipment);
+                String nextStation = CheckInPlanner.stationLabel(ex.equipment);
                 String nextPrimary = ex.getPrimaryMuscles();
                 String nextSecondary = ex.getSecondaryMuscles();
                 for (MemberCheckIn ci : memberCheckIns) {
@@ -1279,60 +1288,30 @@ public final class gymsyncapp extends JFrame {
                     .collect(Collectors.toList());
         }
 
-        public void saveWorkoutPlan(WorkoutPlan plan) {
+        private void assignPlanIds(WorkoutPlan plan) {
             plan.workoutPlanId = nextPlanId++;
             if (plan.dateCreated == null) plan.dateCreated = LocalDate.now();
             for (WorkoutPlanExercise wpe : plan.exercises) {
                 wpe.id = nextPlanExId++;
                 wpe.workoutPlanId = plan.workoutPlanId;
             }
-            if (jdbcAvailable) {
-                try (Connection conn = openConnection()) {
-                    boolean prevAutoCommit = conn.getAutoCommit();
-                    conn.setAutoCommit(false);
-                    try {
-                        try (PreparedStatement ps = conn.prepareStatement(
-                                "INSERT INTO WorkoutPlan (workout_plan_id, user_id, plan_type, goal, date_created) VALUES (?,?,?,?,?)")) {
-                            ps.setInt(1, plan.workoutPlanId);
-                            ps.setInt(2, plan.userId);
-                            ps.setString(3, plan.planType);
-                            ps.setString(4, plan.goal);
-                            ps.setString(5, plan.dateCreated.toString());
-                            ps.executeUpdate();
-                        }
-                        for (WorkoutPlanExercise wpe : plan.exercises) {
-                            try (PreparedStatement ps = conn.prepareStatement(
-                                    "INSERT INTO WorkoutPlanExercise (id, workout_plan_id, exercise_id, day_of_week, sets, reps) VALUES (?,?,?,?,?,?)")) {
-                                ps.setInt(1, wpe.id);
-                                ps.setInt(2, wpe.workoutPlanId);
-                                ps.setInt(3, wpe.exerciseId);
-                                ps.setString(4, wpe.dayOfWeek);
-                                ps.setInt(5, wpe.sets);
-                                ps.setString(6, wpe.reps);
-                                ps.executeUpdate();
-                            }
-                        }
-                        conn.commit();
-                    } catch (SQLException sqlEx) {
-                        try {
-                            conn.rollback();
-                        } catch (SQLException rollbackEx) {
-                            sqlEx.addSuppressed(rollbackEx);
-                        }
-                        plan.workoutPlanId = 0;
-                        throw jdbcWriteError("saveWorkoutPlan", sqlEx);
-                    } finally {
-                        conn.setAutoCommit(prevAutoCommit);
-                    }
-                } catch (SQLException sqlEx) {
-                    plan.workoutPlanId = 0;
-                    throw jdbcWriteError("saveWorkoutPlan", sqlEx);
-                }
+        }
+
+        private void persistWorkout(WorkoutPlan plan, MemberCheckIn visit) {
+            if (!jdbcAvailable) return;
+            try (Connection conn = openConnection()) {
+                VisitWrites.save(conn, plan, visit);
+            } catch (SQLException failure) {
+                if (plan != null) plan.workoutPlanId = 0;
+                throw jdbcWriteError(visit == null ? "saveWorkoutPlan" : "checkInMemberAndReserveStations", failure);
             }
+        }
+
+        public void saveWorkoutPlan(WorkoutPlan plan) {
+            assignPlanIds(plan);
+            persistWorkout(plan, null);
             workoutPlans.add(0, plan);
-            if (isLocalDiskBacked()) {
-                saveToLocalStore();
-            }
+            if (isLocalDiskBacked()) saveToLocalStore();
         }
 
         public void deleteWorkoutPlan(int workoutPlanId) {
@@ -1515,6 +1494,12 @@ public final class gymsyncapp extends JFrame {
         }
 
         public MemberCheckIn checkInMemberAndReserveStations(int userId, String preferredSplitDay) {
+            return checkIn(userId, preferredSplitDay).visit();
+        }
+
+        record CheckInResult(MemberCheckIn visit, boolean alreadyCheckedIn) {}
+
+        synchronized CheckInResult checkIn(int userId, String preferredSplitDay) {
             User member = users.stream()
                     .filter(u -> u.userId == userId && "Member".equalsIgnoreCase(u.role))
                     .findFirst()
@@ -1529,206 +1514,37 @@ public final class gymsyncapp extends JFrame {
             }
             for (MemberCheckIn existing : memberCheckIns) {
                 if (existing.userId == userId && today.equals(existing.visitDate) && existing.isCheckedIn()) {
-                    return existing;
+                    return new CheckInResult(existing, true);
                 }
             }
-            int nowMin = LocalTime.now().getHour() * 60 + LocalTime.now().getMinute();
-            return buildAndStoreMemberCheckIn(member, today, nowMin, true, preferredSplitDay);
-        }
-
-        private static int countStationOverlaps(List<StationReservation> active, String station, int start, int end) {
-            int count = 0;
-            for (StationReservation sr : active) {
-                if (sr.stationName != null && sr.stationName.equalsIgnoreCase(station)
-                        && sr.startMinute < end && sr.endMinute > start) {
-                    count++;
-                }
-            }
-            return count;
-        }
-
-        private static String stationLabel(String equipment) {
-            if (equipment == null || equipment.trim().isEmpty()) return "Open Floor";
-            return equipment.replace("Machine: ", "").trim();
+            LocalTime now = LocalTime.now();
+            var visit = buildAndStoreMemberCheckIn(member, today, now.toSecondOfDay() / 60, true, preferredSplitDay);
+            return new CheckInResult(visit, false);
         }
 
         MemberCheckIn buildAndStoreMemberCheckIn(User member, LocalDate date, int startMin,
                                                  boolean persistStore, String preferredSplitDay) {
             List<WorkoutPlan> plans = getWorkoutPlansByUser(member.userId);
             WorkoutPlan plan = plans.isEmpty() ? null : plans.get(0);
-            if (plan == null || plan.exercises.isEmpty()) {
+            boolean generated = plan == null || plan.exercises.isEmpty();
+            if (generated) {
                 String goal = (member.fitnessGoal != null && !member.fitnessGoal.isEmpty()) ? member.fitnessGoal : "Bulk";
                 String level = (member.fitnessLevel != null && !member.fitnessLevel.isEmpty()) ? member.fitnessLevel : "Beginner";
                 plan = BusinessRules.generateRuleBasedPlan(member.userId, goal, level, 3, "Full Gym", true, exercises);
-                if (persistStore && jdbcAvailable) {
-                    saveWorkoutPlan(plan);
-                } else {
-                    plan.workoutPlanId = nextPlanId++;
-                    for (WorkoutPlanExercise wpe : plan.exercises) {
-                        wpe.id = nextPlanExId++;
-                        wpe.workoutPlanId = plan.workoutPlanId;
-                    }
-                    workoutPlans.add(0, plan);
-                }
             }
-
-            LinkedHashMap<String, List<WorkoutPlanExercise>> byDay = new LinkedHashMap<>();
-            for (WorkoutPlanExercise item : plan.exercises) {
-                String d = (item.dayOfWeek != null && !item.dayOfWeek.isEmpty()) ? item.dayOfWeek : "Monday";
-                byDay.computeIfAbsent(d, k -> new ArrayList<>()).add(item);
+            var visit = CheckInPlanner.schedule(this, member, plan, date, startMin, preferredSplitDay);
+            if (generated) assignPlanIds(plan);
+            visit.workoutPlanId = plan.workoutPlanId;
+            visit.checkinId = nextCheckInId++;
+            for (var slot : visit.reservations) {
+                slot.checkinId = visit.checkinId;
+                slot.reservationId = nextReservationId++;
             }
-            List<String> dayKeys = new ArrayList<>(byDay.keySet());
-            String selectedDay = dayKeys.get(0);
-            boolean matchedDay = false;
-            if (preferredSplitDay != null && !preferredSplitDay.trim().isEmpty()) {
-                for (String key : dayKeys) {
-                    if (key.equalsIgnoreCase(preferredSplitDay.trim())) {
-                        selectedDay = key;
-                        matchedDay = true;
-                        break;
-                    }
-                }
-                if (!matchedDay) {
-                    throw new IllegalArgumentException(member.getFullName() + "'s current plan only schedules: "
-                            + String.join(", ", dayKeys) + ".");
-                }
-            } else {
-                String todayWeekday = date.getDayOfWeek().name();
-                for (String key : dayKeys) {
-                    if (key.equalsIgnoreCase(todayWeekday)) {
-                        selectedDay = key;
-                        matchedDay = true;
-                        break;
-                    }
-                }
-                if (!matchedDay && !dayKeys.isEmpty()) {
-                    long pastCount = memberCheckIns.stream().filter(c -> c.userId == member.userId).count();
-                    selectedDay = dayKeys.get((int) (pastCount % dayKeys.size()));
-                }
-            }
-
-            List<WorkoutPlanExercise> remaining = new ArrayList<>(byDay.getOrDefault(selectedDay, Collections.emptyList()));
-            List<StationReservation> activeFloor = getActiveFloorReservations(date);
-
-            MemberCheckIn ci = new MemberCheckIn();
-            ci.checkinId = nextCheckInId++;
-            ci.userId = member.userId;
-            ci.memberName = member.getFullName();
-            ci.visitDate = date;
-            ci.timeIn = LocalTime.of(((startMin % 1440) + 1440) % 1440 / 60, ((startMin % 1440) + 1440) % 1440 % 60)
-                    .format(WALKIN_TIME_FMT);
-            ci.timeOut = null;
-            ci.workoutPlanId = plan.workoutPlanId;
-            ci.planGoal = plan.goal;
-            ci.splitDayLabel = selectedDay;
-
-            final int slotLen = 12;
-            int curMin = startMin;
-            int slotOrder = 1;
-            while (!remaining.isEmpty()) {
-                int chosenIdx = -1;
-                for (int i = 0; i < remaining.size(); i++) {
-                    WorkoutPlanExercise cand = remaining.get(i);
-                    String stLabel = stationLabel(cand.equipment);
-                    int cap = Exercise.isMachineEquipment(cand.equipment) ? 1 : 4;
-                    if (countStationOverlaps(activeFloor, stLabel, curMin, curMin + slotLen) < cap) {
-                        chosenIdx = i;
-                        break;
-                    }
-                }
-                if (chosenIdx < 0) {
-                    int nextFreeMin = curMin + slotLen;
-                    for (WorkoutPlanExercise cand : remaining) {
-                        String stLabel = stationLabel(cand.equipment);
-                        for (StationReservation sr : activeFloor) {
-                            if (sr.stationName != null && sr.stationName.equalsIgnoreCase(stLabel) && sr.endMinute > curMin) {
-                                nextFreeMin = Math.min(nextFreeMin, sr.endMinute);
-                            }
-                        }
-                    }
-                    curMin = Math.max(curMin + 1, nextFreeMin);
-                    continue;
-                }
-
-                WorkoutPlanExercise picked = remaining.remove(chosenIdx);
-                Exercise fullEx = getExerciseById(picked.exerciseId);
-                StationReservation sr = new StationReservation();
-                sr.reservationId = nextReservationId++;
-                sr.checkinId = ci.checkinId;
-                sr.userId = member.userId;
-                sr.memberName = member.getFullName();
-                sr.exerciseId = picked.exerciseId;
-                sr.exerciseName = picked.exerciseName;
-                sr.stationName = stationLabel(picked.equipment);
-                sr.muscleGroup = picked.muscleGroup;
-                sr.primaryMuscles = fullEx != null ? fullEx.getPrimaryMuscles() : picked.muscleGroup;
-                sr.secondaryMuscles = fullEx != null ? fullEx.getSecondaryMuscles() : "";
-                sr.sets = picked.sets;
-                sr.reps = picked.reps;
-                sr.visitDate = date;
-                sr.startMinute = curMin;
-                sr.endMinute = curMin + slotLen;
-                sr.slotOrder = slotOrder++;
-                sr.rotated = chosenIdx > 0;
-                ci.reservations.add(sr);
-                curMin = sr.endMinute;
-            }
-
-            if (persistStore && jdbcAvailable) {
-                try (Connection conn = openConnection()) {
-                    boolean prevAuto = conn.getAutoCommit();
-                    conn.setAutoCommit(false);
-                    try {
-                        try (PreparedStatement ps = conn.prepareStatement(
-                                "INSERT INTO MemberCheckIn (checkin_id, user_id, visit_date, time_in, time_out, workout_plan_id, plan_goal, split_day_label) VALUES (?,?,?,?,?,?,?,?)")) {
-                            ps.setInt(1, ci.checkinId);
-                            ps.setInt(2, ci.userId);
-                            ps.setString(3, ci.visitDate.toString());
-                            ps.setString(4, ci.timeIn);
-                            ps.setString(5, null);
-                            ps.setInt(6, ci.workoutPlanId);
-                            ps.setString(7, ci.planGoal);
-                            ps.setString(8, ci.splitDayLabel);
-                            ps.executeUpdate();
-                        }
-                        for (StationReservation sr : ci.reservations) {
-                            try (PreparedStatement ps = conn.prepareStatement(
-                                    "INSERT INTO StationReservation (reservation_id, checkin_id, user_id, exercise_id, station_name, sets, reps, visit_date, start_minute, end_minute, slot_order, rotated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")) {
-                                ps.setInt(1, sr.reservationId);
-                                ps.setInt(2, sr.checkinId);
-                                ps.setInt(3, sr.userId);
-                                ps.setInt(4, sr.exerciseId);
-                                ps.setString(5, sr.stationName);
-                                ps.setInt(6, sr.sets);
-                                ps.setString(7, sr.reps);
-                                ps.setString(8, sr.visitDate.toString());
-                                ps.setInt(9, sr.startMinute);
-                                ps.setInt(10, sr.endMinute);
-                                ps.setInt(11, sr.slotOrder);
-                                ps.setInt(12, sr.rotated ? 1 : 0);
-                                ps.executeUpdate();
-                            }
-                        }
-                        conn.commit();
-                    } catch (SQLException sqlEx) {
-                        try {
-                            conn.rollback();
-                        } catch (SQLException rollbackEx) {
-                            sqlEx.addSuppressed(rollbackEx);
-                        }
-                        throw jdbcWriteError("checkInMemberAndReserveStations", sqlEx);
-                    } finally {
-                        conn.setAutoCommit(prevAuto);
-                    }
-                } catch (SQLException sqlEx) {
-                    throw jdbcWriteError("checkInMemberAndReserveStations", sqlEx);
-                }
-            }
-            memberCheckIns.add(0, ci);
-            if (persistStore && isLocalDiskBacked()) {
-                saveToLocalStore();
-            }
-            return ci;
+            if (persistStore) persistWorkout(generated ? plan : null, visit);
+            if (generated) workoutPlans.add(0, plan);
+            memberCheckIns.add(0, visit);
+            if (persistStore && isLocalDiskBacked()) saveToLocalStore();
+            return visit;
         }
 
         public MemberCheckIn checkOutMember(int checkinId) {
@@ -2503,8 +2319,8 @@ public final class gymsyncapp extends JFrame {
             valEmergency.setText((member.emergencyContactName != null ? member.emergencyContactName : "N/A") +
                     " (" + (member.emergencyContactNo != null ? member.emergencyContactNo : "N/A") + ")");
             valPeriod.setText(latest != null ? (latest.startDate + "  ->  " + latest.endDate) : "No active period");
-            LocalDate[] nextR = BusinessRules.calculateRenewalDates(latest != null ? latest.endDate : null, today);
-            valNextRenewal.setText(nextR[0] + "  ->  " + nextR[1]);
+            var nextR = Renewal.preview(member, latest, today);
+            valNextRenewal.setText(nextR.start() + "  ->  " + nextR.end());
         }
     }
 
@@ -3352,19 +3168,25 @@ public final class gymsyncapp extends JFrame {
             Membership latest = repo.getLatestMembership(target.userId);
             LocalDate today = LocalDate.now();
             String currentStatus = latest != null ? latest.getComputedStatus(today) : "Expired";
-            LocalDate[] renewalDates = BusinessRules.calculateRenewalDates(latest != null ? latest.endDate : null, today);
+            var renewalDates = Renewal.preview(target, latest, today);
             String ruleExplanation = "Active".equalsIgnoreCase(currentStatus)
                     ? "Member is currently ACTIVE (expires " + latest.endDate + ").\nNew 1-month period starts on current end date."
                     : "Member is currently EXPIRED.\nNew 1-month period starts today (" + today + ").";
             int confirm = JOptionPane.showConfirmDialog(this,
                     "Confirm 1-Month Renewal for " + target.getFullName() + "?\n\n" +
-                    ruleExplanation + "\n\nNew Period: " + renewalDates[0] + " -> " + renewalDates[1],
+                    ruleExplanation + "\n\nNew Period: " + renewalDates.start() + " -> " + renewalDates.end(),
                     "Confirm Monthly Renewal", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
             if (confirm == JOptionPane.YES_OPTION) {
-                repo.addMembership(target.userId, renewalDates[0], renewalDates[1]);
+                try {
+                    repo.renew(target.userId, LocalDate.now(), renewalDates.revision());
+                } catch (ConcurrentModificationException changed) {
+                    refreshRef[0].run();
+                    JOptionPane.showMessageDialog(this, changed.getMessage());
+                    return;
+                }
                 refreshRef[0].run();
                 JOptionPane.showMessageDialog(this,
-                        "Membership renewed for " + target.getFullName() + " through " + renewalDates[1] + ".",
+                        "Membership renewed for " + target.getFullName() + " through " + renewalDates.end() + ".",
                         "Renewal Complete", JOptionPane.INFORMATION_MESSAGE);
             }
         };
@@ -3526,7 +3348,7 @@ public final class gymsyncapp extends JFrame {
         JTextField tfContact = createStyledTextField("");
         tfContact.setColumns(10);
         tfContact.putClientProperty("JTextField.placeholderText", "Contact (optional)");
-        JComboBox<String> cbRate = createStyledComboBox(new String[]{"Regular", "Student", "Senior", "PWD"});
+        JComboBox<String> cbRate = createStyledComboBox(RateTier.names());
         JTextField tfDiscountId = createStyledTextField("");
         tfDiscountId.setColumns(11);
         tfDiscountId.putClientProperty("JTextField.placeholderText", "Discount ID *");
@@ -3860,7 +3682,7 @@ public final class gymsyncapp extends JFrame {
                 }
             }
 
-            User u = isNew ? new User() : existing;
+            User u = isNew ? new User() : existing.draft();
             u.username = uname;
             u.role = "Member";
             u.firstName = fn;
@@ -4208,7 +4030,7 @@ public final class gymsyncapp extends JFrame {
                             "Duplicate Exercise", JOptionPane.ERROR_MESSAGE);
                     return;
                 }
-                Exercise ex = isEdit && target != null ? target : new Exercise();
+                Exercise ex = isEdit && target != null ? target.draft() : new Exercise();
                 ex.name = exName;
                 ex.muscleGroup = (String) cbGroup.getSelectedItem();
                 ex.difficulty = (String) cbDiff.getSelectedItem();

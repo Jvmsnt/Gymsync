@@ -124,20 +124,55 @@ public final class GymsyncTest {
     }
 
     private static void testRenewalDateCalculation() {
-        LocalDate today = LocalDate.of(2026, 12, 7);
-        LocalDate activeEnd = LocalDate.of(2026, 12, 20);
-        LocalDate[] activeRenew = gymsyncapp.BusinessRules.calculateRenewalDates(activeEnd, today);
-        assertEquals(activeEnd, activeRenew[0], "Active renewal starts on current end date");
-        assertEquals(activeEnd.plusMonths(1), activeRenew[1], "Active renewal ends 1 month later");
+        LocalDate today = LocalDate.of(2028, 1, 31);
+        var member = makeMember("preview", "Test", "Preview");
+        member.discountType = "Student";
+        member.discountIdNo = "ST-1";
+        try (var repo = new gymsyncapp.DataRepository("memory", "")) {
+            var preview = Renewal.preview(member, null, today);
+            assertEquals(today, preview.start(), "First pass starts today");
+            var latest = repo.registerMemberWithPass(member, null, today.minusMonths(1), today, null);
+            var due = Renewal.preview(member, latest, today);
+            var saved = repo.renew(member.userId, today, due.revision());
+            assertEquals(due.start(), saved.startDate, "Renew on expiry date");
+            assertEquals(LocalDate.of(2028, 2, 29), saved.endDate, "Leap year month end");
+            assertNear(850, saved.feePaid, "Student renewal");
+            assertEquals("ST-1", saved.discountIdNo, "Proof retained");
+            assertEquals(saved.endDate, Renewal.preview(member, saved, today).start(), "Active days retained");
+            var later = saved.endDate.plusDays(2);
+            assertEquals(later, Renewal.preview(member, saved, later).start(), "Lapsed pass starts today");
+            try {
+                repo.renew(member.userId, today, due.revision());
+                throw new AssertionError("Stale renewal accepted");
+            } catch (java.util.ConcurrentModificationException expected) {
+                assertEquals(2, repo.getMembershipsByUser(member.userId).size(), "No extra charge");
+            }
+        }
+    }
 
-        LocalDate expiredEnd = LocalDate.of(2026, 11, 15);
-        LocalDate[] expiredRenew = gymsyncapp.BusinessRules.calculateRenewalDates(expiredEnd, today);
-        assertEquals(today, expiredRenew[0], "Expired renewal starts today");
-        assertEquals(today.plusMonths(1), expiredRenew[1], "Expired renewal ends 1 month from today");
-
-        LocalDate[] firstPass = gymsyncapp.BusinessRules.calculateRenewalDates(null, today);
-        assertEquals(today, firstPass[0], "Null previous pass starts today");
-        assertEquals(today.plusMonths(1), firstPass[1], "Null previous pass ends 1 month from today");
+    private static void testCheckInDraft() {
+        try (var repo = new gymsyncapp.DataRepository("memory", "")) {
+            GymsyncDemoSeeds.seedExercises(repo);
+            var member = makeMember("draft", "Test", "Draft");
+            var today = LocalDate.now();
+            repo.registerMemberWithPass(member, null, today, today.plusMonths(1), null);
+            try {
+                repo.checkIn(member.userId, "Sunday");
+                throw new AssertionError("Unscheduled day accepted");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("Monday"), "Expected available days");
+                assertTrue(repo.getAllWorkoutPlans().isEmpty(), "No orphan plan");
+                assertTrue(repo.getMemberCheckIns().isEmpty(), "No rejected visit");
+            }
+            var first = repo.checkIn(member.userId, "Monday");
+            assertTrue(!first.alreadyCheckedIn() && !first.visit().reservations.isEmpty(), "New slots");
+            var retry = repo.checkIn(member.userId, "Monday");
+            assertTrue(retry.alreadyCheckedIn() && retry.visit() == first.visit(), "Reuse open visit");
+            assertEquals(1, repo.getAllWorkoutPlans().size(), "One plan");
+            repo.checkOutMember(first.visit().checkinId);
+            assertTrue(repo.checkIn(member.userId, "Monday").visit().checkinId != first.visit().checkinId,
+                    "New visit after checkout");
+        }
     }
 
     private static void testRuleBasedWorkoutGeneration() {
@@ -528,6 +563,24 @@ public final class GymsyncTest {
                 }
             }) {
                 repo.initializeDatabase();
+                var originalUser = repo.getAllUsers().get(0);
+                var userDraft = originalUser.draft();
+                userDraft.firstName = "Unsaved";
+                try {
+                    repo.saveUser(userDraft, null);
+                    throw new AssertionError("Unsaved profile accepted");
+                } catch (UncheckedIOException expected) {
+                    assertEquals(originalUser.firstName, repo.getAllUsers().get(0).firstName, "Profile restored");
+                }
+                var originalExercise = repo.getAllExercises().get(0);
+                var edit = originalExercise.draft();
+                edit.name = "Uncommitted";
+                try {
+                    repo.saveExercise(edit);
+                    throw new AssertionError("Unsaved exercise accepted");
+                } catch (UncheckedIOException expected) {
+                    assertEquals(originalExercise.name, repo.getExerciseById(edit.exerciseId).name, "Exercise restored");
+                }
                 try {
                     repo.addWalkIn("Unsaved Guest", "", "Regular", "", 100, "");
                     throw new AssertionError("Failed write reported success");
@@ -592,6 +645,47 @@ public final class GymsyncTest {
                 assertEquals(200, req(admin, baseUrl, "GET", "/api/reports/csv", null).statusCode(), "Admin CSV 200");
                 assertEquals(404, req(admin, baseUrl, "DELETE", "/api/exercises/99999", null).statusCode(), "Missing exercise 404");
                 assertEquals(404, req(admin, baseUrl, "DELETE", "/api/workout-plans/99999", null).statusCode(), "Missing plan 404");
+            });
+
+            runTest("testDeskConsistency", () -> {
+                var client = newCookieClient();
+                assertEquals(200, req(client, baseUrl, "POST", "/api/login",
+                        "{\"username\":\"staff\",\"password\":\"staff123\"}").statusCode(), "Staff login");
+                var rates = req(client, baseUrl, "GET", "/api/rates", null);
+                assertEquals(200, rates.statusCode(), "Catalog available");
+                for (var tier : RateTier.values()) {
+                    var catalog = (List<?>) GymsyncCodec.parseJsonObject("{\"tiers\":" + rates.body() + "}").get("tiers");
+                    var row = (java.util.Map<?, ?>) catalog.get(tier.ordinal());
+                    assertEquals(tier.id, row.get("id"), "Catalog tier");
+                    assertEquals(tier.needsId(), row.get("needsId"), "Proof requirement");
+                    assertNear(tier.monthly, Double.parseDouble(row.get("monthly").toString()), "Monthly amount");
+                    assertNear(tier.walkIn, Double.parseDouble(row.get("fee").toString()), "Visit amount");
+                    var payload = GymsyncCodec.obj("fullName", "Test Guest", "discountType", tier.id);
+                    if (tier.needsId()) {
+                        assertEquals(400, req(client, baseUrl, "POST", "/api/walkins", payload.json).statusCode(),
+                                "Missing discount ID rejected");
+                    }
+                    var paid = req(client, baseUrl, "POST", "/api/walkins",
+                            GymsyncCodec.obj("fullName", "Test Guest", "discountType", tier.id, "discountIdNo", "ID-1").json);
+                    assertEquals(201, paid.statusCode(), "Walk-in accepted");
+                    assertTrue(paid.body().contains("\"feePaid\":" + tier.walkIn), "Catalog fee applied");
+                }
+                var member = GymsyncCodec.parseJsonObject(req(client, baseUrl, "GET", "/api/members/6", null).body());
+                var preview = (java.util.Map<?, ?>) member.get("member");
+                var body = GymsyncCodec.obj("revision", preview.get("renewalRevision")).json;
+                var saved = req(client, baseUrl, "POST", "/api/members/6/renew", body);
+                assertEquals(200, saved.statusCode(), "Confirmed renewal");
+                var pass = GymsyncCodec.parseJsonObject(saved.body());
+                assertEquals(preview.get("nextRenewalEnd"), pass.get("endDate"), "Preview equals saved date");
+                assertEquals(pass.get("endDate"), ((java.util.Map<?, ?>) pass.get("member")).get("endDate"), "Fresh drawer");
+                assertEquals(409, req(client, baseUrl, "POST", "/api/members/6/renew", body).statusCode(), "Reject stale preview");
+                var visit = GymsyncCodec.obj("userId", "4").json;
+                var first = req(client, baseUrl, "POST", "/api/checkins", visit);
+                var again = req(client, baseUrl, "POST", "/api/checkins", visit);
+                assertEquals(201, first.statusCode(), "Created visit");
+                assertEquals(200, again.statusCode(), "Reused visit");
+                assertEquals(GymsyncCodec.parseJsonObject(first.body()).get("checkIn"),
+                        GymsyncCodec.parseJsonObject(again.body()).get("checkIn"), "Same visit and slots");
             });
 
             runTest("testJsonEscapingAndCsvFormulaSafety", () -> {
@@ -703,6 +797,7 @@ public final class GymsyncTest {
 
     public static void main(String[] args) throws Exception {
         System.setProperty("gymsync.store.file", "memory");
+        runTest("testCheckInDraft", GymsyncTest::testCheckInDraft);
         runTest("testRateNormalizationAndFees", GymsyncTest::testRateNormalizationAndFees);
         runTest("testMembershipReport", GymsyncTest::testMembershipReport);
         runTest("testRenewalDateCalculation", GymsyncTest::testRenewalDateCalculation);

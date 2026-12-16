@@ -8,14 +8,20 @@ final class ApiResponses {
         this.repo = repo;
     }
 
+    GymsyncCodec.RawJson rates() {
+        return GymsyncCodec.arr(Arrays.stream(RateTier.values()).map(tier -> GymsyncCodec.obj(
+                "id", tier.id, "monthly", tier.monthly, "fee", tier.walkIn,
+                "discount", tier.discount, "needsId", tier.needsId())).toList());
+    }
+
     GymsyncCodec.RawJson memberDetail(gymsyncapp.User m, LocalDate today) {
         gymsyncapp.Membership latest = repo.getLatestMembership(m.userId);
         String status = latest != null ? latest.getComputedStatus(today) : "Expired";
         long days = latest != null ? latest.getDaysRemaining(today) : -999;
         String bal = latest != null ? (days >= 0 ? days + "d left" : Math.abs(days) + "d overdue") : "None";
-        LocalDate[] nextR = gymsyncapp.BusinessRules.calculateRenewalDates(latest != null ? latest.endDate : null, today);
-        String rateType = (m.discountType != null && !m.discountType.isEmpty()) ? m.discountType : "Regular";
-        double monthlyFee = gymsyncapp.BusinessRules.monthlyFeeForRate(rateType);
+        var renewal = Renewal.preview(m, latest, today);
+        String rateType = renewal.tier().id;
+        double monthlyFee = renewal.tier().monthly;
         double lastPaidFee = (latest != null && latest.feePaid > 0) ? latest.feePaid : monthlyFee;
         return GymsyncCodec.obj(
                 "userId", m.userId,
@@ -41,8 +47,9 @@ final class ApiResponses {
                 "status", status,
                 "daysRemaining", days,
                 "balanceLabel", bal,
-                "nextRenewalStart", nextR[0].toString(),
-                "nextRenewalEnd", nextR[1].toString()
+                "renewalRevision", renewal.revision(),
+                "nextRenewalStart", renewal.start().toString(),
+                "nextRenewalEnd", renewal.end().toString()
         );
     }
 

@@ -9,7 +9,6 @@ import java.nio.file.*;
 import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -261,6 +260,11 @@ public final class GymsyncServer {
             }
             boolean isAdmin = "Admin".equalsIgnoreCase(sessionUser.role);
 
+            if ("GET".equals(method) && "/api/rates".equals(path)) {
+                sendJson(ex, 200, responses.rates());
+                return;
+            }
+
             if ("GET".equals(method) && "/api/me".equals(path)) {
                 sendJson(ex, 200, GymsyncCodec.obj("user", responses.user(sessionUser)));
                 return;
@@ -278,6 +282,8 @@ public final class GymsyncServer {
             }
 
             sendError(ex, 404, "Endpoint not found: " + path);
+        } catch (ConcurrentModificationException changed) {
+            sendError(ex, 409, changed.getMessage());
         } catch (UncheckedIOException failure) {
             System.err.println(failure.getCause());
             sendError(ex, 503, "Save failed. Check disk space and permissions before retrying.");
@@ -469,15 +475,16 @@ public final class GymsyncServer {
                 int id = parsePositiveInt(rest.substring(0, rest.length() - "/renew".length()), "member ID");
                 gymsyncapp.User target = findMember(id);
                 if (target == null) { sendError(ex, 404, "Member not found."); return true; }
-                gymsyncapp.Membership latest = repo.getLatestMembership(id);
-                LocalDate[] dates = gymsyncapp.BusinessRules.calculateRenewalDates(
-                        latest != null ? latest.endDate : null, LocalDate.now());
-                gymsyncapp.Membership renewed = repo.addMembership(id, dates[0], dates[1]);
+                String body = readBody(ex);
+                String revision = body.isBlank() ? null : GymsyncCodec.parseFlatJson(body).get("revision");
+                LocalDate today = LocalDate.now();
+                var renewed = repo.renew(id, today, revision);
                 sendJson(ex, 200, GymsyncCodec.obj(
-                        "startDate", dates[0].toString(),
-                        "endDate", dates[1].toString(),
+                        "startDate", renewed.startDate.toString(),
+                        "endDate", renewed.endDate.toString(),
                         "discountType", renewed.discountType,
-                        "feePaid", renewed.feePaid
+                        "feePaid", renewed.feePaid,
+                        "member", responses.memberDetail(target, today)
                 ));
                 return true;
             }
@@ -492,7 +499,7 @@ public final class GymsyncServer {
                 Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
                 String err = validateMember(b, false, id);
                 if (err != null) { sendError(ex, 400, err); return true; }
-                gymsyncapp.User updated = applyMemberFields(copyUser(existing), b);
+                gymsyncapp.User updated = applyMemberFields(existing.draft(), b);
                 repo.saveUser(updated, b.getOrDefault("password", "").trim());
                 sendJson(ex, 200, GymsyncCodec.obj("member", responses.memberDetail(updated, LocalDate.now())));
                 return true;
@@ -682,11 +689,9 @@ public final class GymsyncServer {
                         return true;
                     }
                 }
-                LocalDate today = LocalDate.now();
-                boolean already = repo.getMemberCheckIns().stream()
-                        .anyMatch(c -> c.userId == target.userId && today.equals(c.visitDate) && c.isCheckedIn());
-                gymsyncapp.MemberCheckIn ci = repo.checkInMemberAndReserveStations(target.userId, preferredDay);
-                sendJson(ex, already ? 200 : 201, GymsyncCodec.obj("checkIn", responses.checkIn(ci), "alreadyCheckedIn", already));
+                var result = repo.checkIn(target.userId, preferredDay);
+                sendJson(ex, result.alreadyCheckedIn() ? 200 : 201, GymsyncCodec.obj(
+                        "checkIn", responses.checkIn(result.visit()), "alreadyCheckedIn", result.alreadyCheckedIn()));
                 return true;
             }
             return false;
@@ -789,7 +794,7 @@ public final class GymsyncServer {
                     sendError(ex, 400, "Cannot demote the last Admin account.");
                     return true;
                 }
-                gymsyncapp.User updated = applyOperatorFields(copyUser(target), b);
+                gymsyncapp.User updated = applyOperatorFields(target.draft(), b);
                 String newPass = b.getOrDefault("password", "").trim();
                 repo.saveUser(updated, newPass);
                 if (!newPass.isEmpty()) {
@@ -846,7 +851,7 @@ public final class GymsyncServer {
                 gymsyncapp.Exercise existing = repo.getAllExercises().stream().filter(i -> i.exerciseId == id).findFirst().orElse(null);
                 if (existing == null) { sendError(ex, 404, "Exercise not found."); return true; }
                 Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                gymsyncapp.Exercise updated = copyExercise(existing);
+                gymsyncapp.Exercise updated = existing.draft();
                 String err = validateAndApplyExercise(updated, b, id, false);
                 if (err != null) { sendError(ex, 400, err); return true; }
                 repo.saveExercise(updated);
@@ -1011,107 +1016,13 @@ public final class GymsyncServer {
 
     private boolean handleReportRoutes(HttpExchange ex, String method, String path, boolean isAdmin) throws IOException {
         if ("GET".equals(method) && "/api/reports".equals(path)) {
-            LocalDate today = LocalDate.now();
-            var report = MembershipReport.from(repo, today);
-            List<GymsyncCodec.RawJson> expSoon = new ArrayList<>();
-            for (var row : report.expiring()) {
-                expSoon.add(GymsyncCodec.obj("name", row.name(), "endDate", row.endDate().toString(), "days", row.days()));
-            }
-            List<GymsyncCodec.RawJson> monthlyArr = new ArrayList<>();
-            report.months().forEach((month, stats) ->
-                    monthlyArr.add(GymsyncCodec.obj("month", month.toString(), "count", stats.count())));
-            int walkInsToday = 0;
-            int walkInsInside = 0;
-            double walkInRevenueToday = 0.0;
-            double walkInRevenueTotal = 0.0;
-            int walkReg = 0, walkStu = 0, walkSen = 0, walkPwd = 0;
-            for (gymsyncapp.WalkInVisit w : repo.getWalkIns()) {
-                walkInRevenueTotal += w.feePaid;
-                if (today.equals(w.visitDate)) {
-                    walkInsToday++;
-                    walkInRevenueToday += w.feePaid;
-                }
-                if (w.isCheckedIn()) walkInsInside++;
-                String rt = w.discountType != null ? w.discountType : "Regular";
-                if ("Student".equalsIgnoreCase(rt)) walkStu++;
-                else if ("Senior".equalsIgnoreCase(rt)) walkSen++;
-                else if ("PWD".equalsIgnoreCase(rt)) walkPwd++;
-                else walkReg++;
-            }
-
-            var currentMonth = report.months().get(YearMonth.from(today));
-            double memberRevMonth = currentMonth == null ? 0 : currentMonth.revenue();
-
-            int memReg = 0, memStu = 0, memSen = 0, memPwd = 0;
-            for (gymsyncapp.User m : repo.getMembers()) {
-                String rt = m.discountType != null ? m.discountType : "Regular";
-                if ("Student".equalsIgnoreCase(rt)) memStu++;
-                else if ("Senior".equalsIgnoreCase(rt)) memSen++;
-                else if ("PWD".equalsIgnoreCase(rt)) memPwd++;
-                else memReg++;
-            }
-
-            int todayMemberCheckIns = 0;
-            int activeFloorMembers = 0;
-            for (gymsyncapp.MemberCheckIn ci : repo.getMemberCheckIns()) {
-                if (today.equals(ci.visitDate)) {
-                    todayMemberCheckIns++;
-                    if (ci.isCheckedIn()) activeFloorMembers++;
-                }
-            }
-
-            Map<Integer, Integer> exerciseUsage = new HashMap<>();
-            for (gymsyncapp.WorkoutPlan wp : repo.getAllWorkoutPlans()) {
-                for (gymsyncapp.WorkoutPlanExercise item : wp.exercises) {
-                    exerciseUsage.put(item.exerciseId, exerciseUsage.getOrDefault(item.exerciseId, 0) + 1);
-                }
-            }
-            List<Map.Entry<Integer, Integer>> sortedUsage = new ArrayList<>(exerciseUsage.entrySet());
-            sortedUsage.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
-            List<GymsyncCodec.RawJson> topExArr = new ArrayList<>();
-            for (int i = 0; i < Math.min(6, sortedUsage.size()); i++) {
-                int eid = sortedUsage.get(i).getKey();
-                gymsyncapp.Exercise exObj = repo.getExerciseById(eid);
-                if (exObj != null) {
-                    topExArr.add(GymsyncCodec.obj(
-                            "exerciseId", exObj.exerciseId,
-                            "name", exObj.name,
-                            "muscleGroup", exObj.muscleGroup,
-                            "primaryMuscles", exObj.getPrimaryMuscles(),
-                            "secondaryMuscles", exObj.getSecondaryMuscles(),
-                            "equipment", exObj.equipment,
-                            "planCount", sortedUsage.get(i).getValue()
-                    ));
-                }
-            }
-
-            sendJson(ex, 200, GymsyncCodec.obj(
-                    "totalMembers", report.total(),
-                    "activeCount", report.active(),
-                    "expiredCount", report.expired(),
-                    "expiring7Count", report.expiring().size(),
-                    "activeShare", report.share(report.active()),
-                    "expiredShare", report.share(report.expired()),
-                    "expiringSoon", GymsyncCodec.arr(expSoon),
-                    "monthlyRenewals", GymsyncCodec.arr(monthlyArr),
-                    "walkInsToday", walkInsToday,
-                    "walkInsInside", walkInsInside,
-                    "walkInRevenueToday", Math.round(walkInRevenueToday * 100.0) / 100.0,
-                    "walkInRevenueTotal", Math.round(walkInRevenueTotal * 100.0) / 100.0,
-                    "monthlyMemberRevenueTotal", Math.round(report.revenue() * 100.0) / 100.0,
-                    "monthlyMemberRevenueThisMonth", Math.round(memberRevMonth * 100.0) / 100.0,
-                    "memberRateCounts", GymsyncCodec.obj("regular", memReg, "student", memStu, "senior", memSen, "pwd", memPwd),
-                    "walkInRateCounts", GymsyncCodec.obj("regular", walkReg, "student", walkStu, "senior", walkSen, "pwd", walkPwd),
-                    "todayMemberCheckIns", todayMemberCheckIns,
-                    "activeFloorMembers", activeFloorMembers,
-                    "topExercises", GymsyncCodec.arr(topExArr)
-            ));
+            sendJson(ex, 200, Reports.summary(repo));
             return true;
         }
 
         if ("GET".equals(method) && "/api/reports/csv".equals(path)) {
             if (!requireAdmin(ex, isAdmin)) return true;
-            String csv = buildReportsCsv();
+            String csv = Reports.csv(repo);
             byte[] bytes = csv.getBytes(StandardCharsets.UTF_8);
             applySecurityHeaders(ex, true);
             ex.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
@@ -1425,40 +1336,6 @@ public final class GymsyncServer {
         return digits >= 7 && digits <= 15;
     }
 
-    private static gymsyncapp.User copyUser(gymsyncapp.User src) {
-        gymsyncapp.User u = new gymsyncapp.User();
-        u.userId = src.userId;
-        u.username = src.username;
-        u.passwordHash = src.passwordHash;
-        u.role = src.role;
-        u.firstName = src.firstName;
-        u.lastName = src.lastName;
-        u.contactNo = src.contactNo;
-        u.birthdate = src.birthdate;
-        u.gender = src.gender;
-        u.address = src.address;
-        u.emergencyContactName = src.emergencyContactName;
-        u.emergencyContactNo = src.emergencyContactNo;
-        u.fitnessLevel = src.fitnessLevel;
-        u.discountType = src.discountType;
-        u.discountIdNo = src.discountIdNo;
-        u.fitnessGoal = src.fitnessGoal;
-        u.dateRegistered = src.dateRegistered;
-        return u;
-    }
-
-    private static gymsyncapp.Exercise copyExercise(gymsyncapp.Exercise src) {
-        gymsyncapp.Exercise x = new gymsyncapp.Exercise();
-        x.exerciseId = src.exerciseId;
-        x.name = src.name;
-        x.muscleGroup = src.muscleGroup;
-        x.difficulty = src.difficulty;
-        x.equipment = src.equipment;
-        x.description = src.description;
-        x.customGifOrImagePath = src.customGifOrImagePath;
-        return x;
-    }
-
     private String validateAndApplyExercise(gymsyncapp.Exercise target, Map<String, String> b, int excludeId, boolean isNew) {
         String name = b.getOrDefault("name", "").trim();
         String desc = b.getOrDefault("description", "").trim();
@@ -1613,52 +1490,6 @@ public final class GymsyncServer {
         u.lastName = b.getOrDefault("lastName", "").trim();
         u.contactNo = b.getOrDefault("contactNo", "").trim();
         return u;
-    }
-
-    private String buildReportsCsv() {
-        LocalDate today = LocalDate.now();
-        var report = MembershipReport.from(repo, today);
-        StringBuilder sb = new StringBuilder();
-        sb.append("Report 1: Active vs Expired\nStatus,Members,Share\n");
-        sb.append("Active,").append(report.active()).append(',').append(report.share(report.active())).append('\n');
-        sb.append("Expired,").append(report.expired()).append(',').append(report.share(report.expired())).append('\n');
-
-        sb.append("\nReport 2: Expiring Within 7 Days\nMember,End Date,Days\n");
-        for (var row : report.expiring()) {
-            sb.append(GymsyncCodec.csvCell(row.name())).append(',').append(row.endDate()).append(',').append(row.days()).append('\n');
-        }
-
-        sb.append("\nReport 3: Walk-In Guest Log\nID,Guest Name,Rate Tier,ID Number,Contact,Visit Date,Time In,Time Out,Fee Paid,Upgraded\n");
-        for (gymsyncapp.WalkInVisit w : repo.getWalkIns()) {
-            sb.append(w.walkinId).append(',')
-                    .append(GymsyncCodec.csvCell(w.fullName)).append(',')
-                    .append(GymsyncCodec.csvCell(w.discountType != null ? w.discountType : "Regular")).append(',')
-                    .append(GymsyncCodec.csvCell(w.discountIdNo)).append(',')
-                    .append(GymsyncCodec.csvCell(w.contactNo)).append(',')
-                    .append(w.visitDate != null ? w.visitDate : "").append(',')
-                    .append(GymsyncCodec.csvCell(w.timeIn)).append(',')
-                    .append(GymsyncCodec.csvCell(w.timeOut)).append(',')
-                    .append(String.format(Locale.ROOT, "%.2f", w.feePaid)).append(',')
-                    .append(w.isUpgraded() ? "Yes (#" + w.upgradedUserId + ")" : "No").append('\n');
-        }
-
-        sb.append("\nReport 4: Monthly Pass Cycles & Revenue\nMonth,Cycles Issued,Revenue (PHP)\n");
-        report.months().forEach((month, stats) ->
-                sb.append(month).append(',').append(stats.count()).append(',')
-                        .append(String.format(Locale.ROOT, "%.2f", stats.revenue())).append('\n'));
-
-        sb.append("\nReport 5: Today's Member Check-Ins & Reserved Stations\nCheckIn ID,Pass ID,Member,Split Day,Time In,Time Out,Stations Reserved\n");
-        for (gymsyncapp.MemberCheckIn ci : repo.getMemberCheckIns()) {
-            if (!today.equals(ci.visitDate)) continue;
-            sb.append(ci.checkinId).append(',')
-                    .append(String.format(Locale.ROOT, "#%04d", ci.userId)).append(',')
-                    .append(GymsyncCodec.csvCell(ci.memberName)).append(',')
-                    .append(GymsyncCodec.csvCell(ci.splitDayLabel)).append(',')
-                    .append(GymsyncCodec.csvCell(ci.timeIn)).append(',')
-                    .append(GymsyncCodec.csvCell(ci.isCheckedIn() ? "Inside" : ci.timeOut)).append(',')
-                    .append(ci.reservations != null ? ci.reservations.size() : 0).append('\n');
-        }
-        return sb.toString();
     }
 
     // JSON helpers

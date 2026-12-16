@@ -129,7 +129,7 @@ export function MemberCheckInView({
   const handleSearchSubmit = (e) => {
     e.preventDefault()
     if (!query.trim()) {return toast.error('Enter a Pass #ID, @username, or member name.')}
-    triggerCheckIn({ query: query.trim() }, query.trim())
+    void triggerCheckIn({ query: query.trim() }, query.trim())
   }
 
   const handleTimeOut = async (ci) => {
@@ -420,7 +420,7 @@ export function MemberCheckInView({
                           variant="outline"
                           onClick={(e) => {
                             e.stopPropagation()
-                            handleTimeOut(ci)
+                            void handleTimeOut(ci)
                           }}
                           className="shrink-0 border-input bg-card hover:bg-surface-3 cursor-pointer"
                         >

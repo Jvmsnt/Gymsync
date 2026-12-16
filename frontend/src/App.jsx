@@ -164,7 +164,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (user) {loadWorkspaceData()}
+    if (user) {void loadWorkspaceData()}
   }, [user])
 
   const renewMember = async (m) => {
@@ -684,7 +684,7 @@ export default function App() {
             setMemberModalOpen(false)
             setEditingMember(null)
             setPrefillMember(null)
-            loadWorkspaceData()
+            void loadWorkspaceData()
           }}
         />
       </div>
@@ -866,7 +866,7 @@ function LoginView({ dark, health, onToggleDark, onSuccess }) {
             autoComplete="off"
             onSubmit={(e) => {
               e.preventDefault()
-              submitLogin(username.trim(), password)
+              void submitLogin(username.trim(), password)
             }}
           >
             <div className="space-y-1.5">
@@ -1391,7 +1391,7 @@ function WorkoutCoachView({ members }) {
   }
 
   useEffect(() => {
-    loadPlans(memberId)
+    void loadPlans(memberId)
   }, [memberId])
 
   const activePlan = plans.find((p) => String(p.workoutPlanId) === String(planId)) || plans[0] || null
@@ -1903,7 +1903,7 @@ function ExerciseLibraryView() {
   }
 
   useEffect(() => {
-    load()
+    void load()
   }, [])
 
   const filtered = exercises.filter((ex) => {
@@ -1919,7 +1919,7 @@ function ExerciseLibraryView() {
     try {
       await api(`/api/exercises/${ex.exerciseId}`, { method: 'DELETE' })
       toast.success(`Deleted ${ex.name}`)
-      load()
+      void load()
     } catch (error) {
       toast.error(error.message)
     }
@@ -2024,7 +2024,7 @@ function ExerciseLibraryView() {
         </div>
       </div>
 
-      <ExerciseModal open={modalOpen} exercise={editing} onClose={() => setModalOpen(false)} onSaved={() => { setModalOpen(false); load() }} />
+      <ExerciseModal open={modalOpen} exercise={editing} onClose={() => setModalOpen(false)} onSaved={() => { setModalOpen(false); void load() }} />
 
       <ConfirmDialog
         open={!!exerciseToDelete}
@@ -2229,7 +2229,7 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
   }
 
   useEffect(() => {
-    load()
+    void load()
   }, [])
 
   const openCreate = () => {
@@ -2267,7 +2267,7 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
       setOpen(false)
       setEditingUser(null)
       setForm(EMPTY_FORM)
-      load()
+      void load()
     } catch (error) {
       toast.error(error.message)
     }
@@ -2278,7 +2278,7 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
     try {
       await api(`/api/staff/${u.userId}`, { method: 'DELETE' })
       toast.success(`Deleted @${u.username}`)
-      load()
+      void load()
     } catch (error) {
       toast.error(error.message)
     }

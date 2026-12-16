@@ -2,20 +2,26 @@ import java.time.LocalDate;
 import java.util.*;
 
 final class ApiResponses {
-    private final gymsyncapp.DataRepository repo;
+    private final DataRepository repo;
 
-    ApiResponses(gymsyncapp.DataRepository repo) {
+    ApiResponses(DataRepository repo) {
         this.repo = repo;
     }
 
-    GymsyncCodec.RawJson memberDetail(gymsyncapp.User m, LocalDate today) {
-        gymsyncapp.Membership latest = repo.getLatestMembership(m.userId);
+    GymsyncCodec.RawJson rates() {
+        return GymsyncCodec.arr(Arrays.stream(RateTier.values()).map(tier -> GymsyncCodec.obj(
+                "id", tier.id, "monthly", tier.monthly, "fee", tier.walkIn,
+                "discount", tier.discount, "needsId", tier.needsId())).toList());
+    }
+
+    GymsyncCodec.RawJson memberDetail(User m, LocalDate today) {
+        Membership latest = repo.getLatestMembership(m.userId);
         String status = latest != null ? latest.getComputedStatus(today) : "Expired";
         long days = latest != null ? latest.getDaysRemaining(today) : -999;
         String bal = latest != null ? (days >= 0 ? days + "d left" : Math.abs(days) + "d overdue") : "None";
-        LocalDate[] nextR = gymsyncapp.BusinessRules.calculateRenewalDates(latest != null ? latest.endDate : null, today);
-        String rateType = (m.discountType != null && !m.discountType.isEmpty()) ? m.discountType : "Regular";
-        double monthlyFee = gymsyncapp.BusinessRules.monthlyFeeForRate(rateType);
+        var renewal = Renewal.preview(m, latest, today);
+        String rateType = renewal.tier().id;
+        double monthlyFee = renewal.tier().monthly;
         double lastPaidFee = (latest != null && latest.feePaid > 0) ? latest.feePaid : monthlyFee;
         return GymsyncCodec.obj(
                 "userId", m.userId,
@@ -41,12 +47,13 @@ final class ApiResponses {
                 "status", status,
                 "daysRemaining", days,
                 "balanceLabel", bal,
-                "nextRenewalStart", nextR[0].toString(),
-                "nextRenewalEnd", nextR[1].toString()
+                "renewalRevision", renewal.revision(),
+                "nextRenewalStart", renewal.start().toString(),
+                "nextRenewalEnd", renewal.end().toString()
         );
     }
 
-    GymsyncCodec.RawJson user(gymsyncapp.User u) {
+    GymsyncCodec.RawJson user(User u) {
         return GymsyncCodec.obj(
                 "userId", u.userId,
                 "username", u.username,
@@ -58,7 +65,7 @@ final class ApiResponses {
         );
     }
 
-    GymsyncCodec.RawJson exercise(gymsyncapp.Exercise x) {
+    GymsyncCodec.RawJson exercise(Exercise x) {
         return GymsyncCodec.obj(
                 "exerciseId", x.exerciseId,
                 "name", x.name,
@@ -72,17 +79,17 @@ final class ApiResponses {
         );
     }
 
-    GymsyncCodec.RawJson workoutPlan(gymsyncapp.WorkoutPlan wp) {
+    GymsyncCodec.RawJson workoutPlan(WorkoutPlan wp) {
         List<GymsyncCodec.RawJson> exArr = new ArrayList<>();
-        for (gymsyncapp.WorkoutPlanExercise item : wp.exercises) {
-            gymsyncapp.Exercise exObj = repo.getExerciseById(item.exerciseId);
+        for (WorkoutPlanExercise item : wp.exercises) {
+            Exercise exObj = repo.getExerciseById(item.exerciseId);
             exArr.add(GymsyncCodec.obj(
                     "exerciseId", item.exerciseId,
                     "exerciseName", item.exerciseName,
                     "muscleGroup", item.muscleGroup,
                     "primaryMuscles", exObj != null ? exObj.getPrimaryMuscles() : item.muscleGroup,
                     "secondaryMuscles", exObj != null ? exObj.getSecondaryMuscles() : "",
-                    "isMachine", gymsyncapp.Exercise.isMachineEquipment(item.equipment),
+                    "isMachine", Exercise.isMachineEquipment(item.equipment),
                     "equipment", item.equipment,
                     "dayOfWeek", item.dayOfWeek,
                     "sets", item.sets,
@@ -99,7 +106,7 @@ final class ApiResponses {
         );
     }
 
-    GymsyncCodec.RawJson stationReservation(gymsyncapp.StationReservation sr) {
+    GymsyncCodec.RawJson stationReservation(StationReservation sr) {
         return GymsyncCodec.obj(
                 "reservationId", sr.reservationId,
                 "checkinId", sr.checkinId,
@@ -115,16 +122,16 @@ final class ApiResponses {
                 "reps", Objects.toString(sr.reps, ""),
                 "startMinute", sr.startMinute,
                 "endMinute", sr.endMinute,
-                "startTime", gymsyncapp.StationReservation.formatMinute(sr.startMinute),
-                "endTime", gymsyncapp.StationReservation.formatMinute(sr.endMinute),
+                "startTime", StationReservation.formatMinute(sr.startMinute),
+                "endTime", StationReservation.formatMinute(sr.endMinute),
                 "slotOrder", sr.slotOrder,
                 "rotated", sr.rotated
         );
     }
 
-    GymsyncCodec.RawJson checkIn(gymsyncapp.MemberCheckIn ci) {
+    GymsyncCodec.RawJson checkIn(MemberCheckIn ci) {
         List<GymsyncCodec.RawJson> resArr = new ArrayList<>();
-        for (gymsyncapp.StationReservation sr : ci.reservations) {
+        for (StationReservation sr : ci.reservations) {
             resArr.add(stationReservation(sr));
         }
         return GymsyncCodec.obj(
@@ -142,7 +149,7 @@ final class ApiResponses {
         );
     }
 
-    GymsyncCodec.RawJson walkIn(gymsyncapp.WalkInVisit w) {
+    GymsyncCodec.RawJson walkIn(WalkInVisit w) {
         return GymsyncCodec.obj(
                 "walkinId", w.walkinId,
                 "fullName", Objects.toString(w.fullName, ""),
@@ -160,21 +167,21 @@ final class ApiResponses {
         );
     }
 
-    List<GymsyncCodec.RawJson> buildStationOccupancyList(List<gymsyncapp.StationReservation> floorResList, int nowMin) {
+    List<GymsyncCodec.RawJson> buildStationOccupancyList(List<StationReservation> floorResList, int nowMin) {
         Map<String, Boolean> stationMachineMap = new LinkedHashMap<>();
-        for (gymsyncapp.Exercise exItem : repo.getAllExercises()) {
+        for (Exercise exItem : repo.getAllExercises()) {
             String eq = exItem.equipment != null ? exItem.equipment.trim() : "";
             String label = eq.isEmpty() ? "Open Floor" : eq.replace("Machine: ", "").trim();
-            boolean isMach = gymsyncapp.Exercise.isMachineEquipment(eq);
+            boolean isMach = Exercise.isMachineEquipment(eq);
             stationMachineMap.merge(label, isMach, (a, b) -> a || b);
         }
-        for (gymsyncapp.StationReservation sr : floorResList) {
+        for (StationReservation sr : floorResList) {
             if (sr.stationName != null && !sr.stationName.trim().isEmpty()) {
                 stationMachineMap.putIfAbsent(sr.stationName.trim(), true);
             }
         }
 
-        Map<String, List<gymsyncapp.StationReservation>> byStation = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Map<String, List<StationReservation>> byStation = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (var reservation : floorResList) {
             if (reservation.stationName == null) continue;
             byStation.computeIfAbsent(reservation.stationName, key -> new ArrayList<>()).add(reservation);
@@ -212,13 +219,13 @@ final class ApiResponses {
                                    int queuedSlots, Status status, String currentHolder, String timeWindow) {}
 
     private static StationSnapshot snapshot(String name, boolean machine,
-                                            List<gymsyncapp.StationReservation> slots, int now) {
+                                            List<StationReservation> slots, int now) {
         int capacity = machine ? 1 : 4;
         int active = 0;
         int upcoming = 0;
         int earliestEnd = Integer.MAX_VALUE;
-        gymsyncapp.StationReservation first = null;
-        gymsyncapp.StationReservation next = null;
+        StationReservation first = null;
+        StationReservation next = null;
         for (var slot : slots) {
             if (slot.startMinute > now) {
                 upcoming++;
@@ -242,6 +249,6 @@ final class ApiResponses {
     }
 
     private static String window(int start, int end) {
-        return gymsyncapp.StationReservation.formatMinute(start) + " - " + gymsyncapp.StationReservation.formatMinute(end);
+        return StationReservation.formatMinute(start) + " - " + StationReservation.formatMinute(end);
     }
 }

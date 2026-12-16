@@ -4,7 +4,7 @@ import java.util.*;
 
 /**
  * JDBC schema bootstrap, column migrations, initial database sync, and hydration
- * for gymsyncapp.DataRepository.
+ * for DataRepository.
  */
 final class GymsyncJdbcSchema {
     private GymsyncJdbcSchema() {}
@@ -125,7 +125,7 @@ final class GymsyncJdbcSchema {
         ensureColumn(conn, "StationReservation", "rotated INTEGER NOT NULL DEFAULT 0");
     }
 
-    static void bindUserInsert(PreparedStatement ps, gymsyncapp.User u) throws SQLException {
+    static void bindUserInsert(PreparedStatement ps, User u) throws SQLException {
         ps.setInt(1, u.userId);
         ps.setString(2, u.username);
         ps.setString(3, u.passwordHash);
@@ -145,8 +145,8 @@ final class GymsyncJdbcSchema {
         ps.setString(17, u.dateRegistered.toString());
     }
 
-    static void initializeRoster(Connection conn, gymsyncapp.User admin,
-                                 List<gymsyncapp.Exercise> newExercises) throws SQLException {
+    static void initializeRoster(Connection conn, User admin,
+                                 List<Exercise> newExercises) throws SQLException {
         boolean prevAutoCommit = conn.getAutoCommit();
         conn.setAutoCommit(false);
         try {
@@ -157,7 +157,7 @@ final class GymsyncJdbcSchema {
                 bindUserInsert(ps, admin);
                 ps.executeUpdate();
             }
-            for (gymsyncapp.Exercise ex : newExercises) {
+            for (Exercise ex : newExercises) {
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO Exercise (exercise_id, name, muscle_group, difficulty, equipment, description) VALUES (?,?,?,?,?,?)")) {
                     ps.setInt(1, ex.exerciseId);
@@ -190,12 +190,12 @@ final class GymsyncJdbcSchema {
         return LocalDate.parse(trimmed);
     }
 
-    static void loadFromJdbc(Connection conn, gymsyncapp.DataRepository repo) throws SQLException {
+    static void loadFromJdbc(Connection conn, DataRepository repo) throws SQLException {
         repo.users.clear();
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM User ORDER BY user_id")) {
             while (rs.next()) {
-                gymsyncapp.User u = new gymsyncapp.User();
+                User u = new User();
                 u.userId = rs.getInt("user_id");
                 u.username = rs.getString("username");
                 u.passwordHash = rs.getString("password_hash");
@@ -224,14 +224,14 @@ final class GymsyncJdbcSchema {
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM Membership ORDER BY membership_id")) {
             while (rs.next()) {
-                gymsyncapp.Membership m = new gymsyncapp.Membership();
+                Membership m = new Membership();
                 m.membershipId = rs.getInt("membership_id");
                 m.userId = rs.getInt("user_id");
                 String mRate = rs.getString("discount_type");
                 m.discountType = (mRate != null && !mRate.isEmpty()) ? mRate : "Regular";
                 m.discountIdNo = rs.getString("discount_id_no");
                 double fPaid = rs.getDouble("fee_paid");
-                m.feePaid = fPaid > 0 ? fPaid : gymsyncapp.BusinessRules.monthlyFeeForRate(m.discountType);
+                m.feePaid = fPaid > 0 ? fPaid : RateTier.forRecord(m.discountType).monthly;
                 m.startDate = parseSqlDate(rs.getString("start_date"), LocalDate.now());
                 m.endDate = parseSqlDate(rs.getString("end_date"), LocalDate.now());
                 repo.memberships.add(m);
@@ -243,7 +243,7 @@ final class GymsyncJdbcSchema {
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM Exercise ORDER BY exercise_id")) {
             while (rs.next()) {
-                gymsyncapp.Exercise ex = new gymsyncapp.Exercise();
+                Exercise ex = new Exercise();
                 ex.exerciseId = rs.getInt("exercise_id");
                 ex.name = rs.getString("name");
                 ex.muscleGroup = rs.getString("muscle_group");
@@ -256,11 +256,11 @@ final class GymsyncJdbcSchema {
         }
 
         repo.workoutPlans.clear();
-        Map<Integer, gymsyncapp.WorkoutPlan> planMap = new LinkedHashMap<>();
+        Map<Integer, WorkoutPlan> planMap = new LinkedHashMap<>();
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM WorkoutPlan ORDER BY workout_plan_id DESC")) {
             while (rs.next()) {
-                gymsyncapp.WorkoutPlan wp = new gymsyncapp.WorkoutPlan();
+                WorkoutPlan wp = new WorkoutPlan();
                 wp.workoutPlanId = rs.getInt("workout_plan_id");
                 wp.userId = rs.getInt("user_id");
                 wp.planType = rs.getString("plan_type");
@@ -277,7 +277,7 @@ final class GymsyncJdbcSchema {
                      "FROM WorkoutPlanExercise wpe JOIN Exercise e ON wpe.exercise_id = e.exercise_id " +
                      "ORDER BY wpe.id")) {
             while (rs.next()) {
-                gymsyncapp.WorkoutPlanExercise wpe = new gymsyncapp.WorkoutPlanExercise();
+                WorkoutPlanExercise wpe = new WorkoutPlanExercise();
                 wpe.id = rs.getInt("id");
                 wpe.workoutPlanId = rs.getInt("workout_plan_id");
                 wpe.exerciseId = rs.getInt("exercise_id");
@@ -287,7 +287,7 @@ final class GymsyncJdbcSchema {
                 wpe.dayOfWeek = rs.getString("day_of_week");
                 wpe.sets = rs.getInt("sets");
                 wpe.reps = rs.getString("reps");
-                gymsyncapp.WorkoutPlan parent = planMap.get(wpe.workoutPlanId);
+                WorkoutPlan parent = planMap.get(wpe.workoutPlanId);
                 if (parent != null) parent.exercises.add(wpe);
                 repo.nextPlanExId = Math.max(repo.nextPlanExId, wpe.id + 1);
             }
@@ -297,7 +297,7 @@ final class GymsyncJdbcSchema {
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM WalkInVisit ORDER BY visit_date DESC, walkin_id DESC")) {
             while (rs.next()) {
-                gymsyncapp.WalkInVisit w = new gymsyncapp.WalkInVisit();
+                WalkInVisit w = new WalkInVisit();
                 w.walkinId = rs.getInt("walkin_id");
                 w.fullName = rs.getString("full_name");
                 w.contactNo = rs.getString("contact_no");
@@ -317,14 +317,14 @@ final class GymsyncJdbcSchema {
         }
 
         repo.memberCheckIns.clear();
-        Map<Integer, gymsyncapp.MemberCheckIn> ciMap = new LinkedHashMap<>();
+        Map<Integer, MemberCheckIn> ciMap = new LinkedHashMap<>();
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM MemberCheckIn ORDER BY visit_date DESC, checkin_id DESC")) {
             while (rs.next()) {
-                gymsyncapp.MemberCheckIn ci = new gymsyncapp.MemberCheckIn();
+                MemberCheckIn ci = new MemberCheckIn();
                 ci.checkinId = rs.getInt("checkin_id");
                 ci.userId = rs.getInt("user_id");
-                gymsyncapp.User mem = repo.users.stream().filter(u -> u.userId == ci.userId).findFirst().orElse(null);
+                User mem = repo.users.stream().filter(u -> u.userId == ci.userId).findFirst().orElse(null);
                 ci.memberName = mem != null ? mem.getFullName() : ("Member #" + ci.userId);
                 ci.visitDate = parseSqlDate(rs.getString("visit_date"), LocalDate.now());
                 ci.timeIn = rs.getString("time_in");
@@ -340,7 +340,7 @@ final class GymsyncJdbcSchema {
         try (Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM StationReservation ORDER BY reservation_id")) {
             while (rs.next()) {
-                gymsyncapp.StationReservation sr = new gymsyncapp.StationReservation();
+                StationReservation sr = new StationReservation();
                 sr.reservationId = rs.getInt("reservation_id");
                 sr.checkinId = rs.getInt("checkin_id");
                 sr.userId = rs.getInt("user_id");
@@ -353,14 +353,14 @@ final class GymsyncJdbcSchema {
                 sr.endMinute = rs.getInt("end_minute");
                 sr.slotOrder = rs.getInt("slot_order");
                 sr.rotated = rs.getInt("rotated") == 1;
-                gymsyncapp.Exercise ex = repo.getExerciseById(sr.exerciseId);
+                Exercise ex = repo.getExerciseById(sr.exerciseId);
                 if (ex != null) {
                     sr.exerciseName = ex.name;
                     sr.muscleGroup = ex.muscleGroup;
                     sr.primaryMuscles = ex.getPrimaryMuscles();
                     sr.secondaryMuscles = ex.getSecondaryMuscles();
                 }
-                gymsyncapp.MemberCheckIn parent = ciMap.get(sr.checkinId);
+                MemberCheckIn parent = ciMap.get(sr.checkinId);
                 if (parent != null) {
                     sr.memberName = parent.memberName;
                     parent.reservations.add(sr);

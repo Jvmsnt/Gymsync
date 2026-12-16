@@ -115,7 +115,7 @@ export function MemberDrawer({ member, open, onOpenChange, isAdmin, onRenew, onE
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <span className="text-xs font-mono uppercase tracking-[0.12em] text-[#D4FF3F]">
-                          {member.discountType || 'Regular'} Pass · ₱{Number(member.monthlyFee || 1000).toFixed(0)}/mo
+                          {member.discountType || 'Regular'} Pass · ₱{Number(member.monthlyFee).toFixed(0)}/mo
                         </span>
                         <p className="font-display mt-1 text-2xl font-bold tracking-tight text-[#F4F4F1]">
                           {member.fullName}

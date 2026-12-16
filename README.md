@@ -17,7 +17,7 @@ GymSync is a front-desk gym operations, membership, and workout-planning console
 
 # Optional: launch the legacy Java Swing desktop UI
 mkdir -p build
-javac --release 17 -encoding UTF-8 -d build -cp "lib/*" *.java
+javac --release 17 -encoding UTF-8 -d build -cp "lib/*" @sources.txt
 java -Dfile.encoding=UTF-8 -cp "build:lib/*" gymsyncapp --swing
 ```
 
@@ -43,5 +43,21 @@ The server serves static assets from `frontend/dist/` (or `/dist` embedded in a 
 ```bash
 npm --prefix frontend ci
 npm --prefix frontend run lint
+npm --prefix frontend test
 npm --prefix frontend run build
+```
+
+## Where to change a rule
+
+- Both desks use the records in the Java source root. The Swing window lives in `gymsyncapp.java`. HTTP routing lives in `GymsyncServer.java`. Add production Java files to `sources.txt` for both launchers and the packaged build.
+- `RateTier` defines standard charges and proof requirements. The browser reads them from `/api/rates`. Existing manual walk-in fee overrides remain available.
+- `Renewal` previews the next pass. The desks send the preview revision when saving so an outdated confirmation cannot extend a pass twice. Older clients can still submit a renewal without a revision.
+- `CheckInPlanner` chooses the split day and station slots. `DataRepository` publishes the visit after validation. `VisitWrites` commits the generated plan, visit and slots together for JDBC.
+- `frontend/src/lib/workspace.js` retains confirmed member changes while individual datasets refresh.
+
+Run `./test.sh` for the Java suite. The optional SQLite regression uses a temporary database and a separate Xerial SQLite JDBC driver. After the Java suite, run these commands on Linux or macOS with the driver in `lib/`. The verification workflow pins the tested driver version and checksum.
+
+```bash
+javac --release 17 -cp "test-build:lib/*" -d test-build SQLiteRegression.java
+java -ea -cp "test-build:lib/*" SQLiteRegression
 ```

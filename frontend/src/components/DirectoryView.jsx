@@ -127,7 +127,7 @@ export function DirectoryView({ members, onSelectMember, onNewMember }) {
                           rateType === 'PWD' && 'bg-[#A78BFA]/15 text-[#A78BFA]'
                         )}
                       >
-                        {rateType} · ₱{Number(m.monthlyFee || 1000).toFixed(0)}
+                        {rateType} · ₱{Number(m.monthlyFee).toFixed(0)}
                       </span>
                       {m.discountIdNo && (
                         <span className="font-mono text-[11px] text-muted-foreground">ID: {m.discountIdNo}</span>

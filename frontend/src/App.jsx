@@ -31,7 +31,8 @@ import { OverviewBento } from '@/components/OverviewBento'
 import { WalkInsView } from '@/components/WalkInsView'
 import { MemberCheckInView } from '@/components/MemberCheckInView'
 import { cn } from '@/lib/utils'
-import { api } from '@/lib/api'
+import { api, postJson } from '@/lib/api'
+import { createWorkspace } from '@/lib/workspace'
 import { BrandMark } from '@/components/BrandMark'
 import { LoginView } from '@/components/LoginView'
 import { DirectoryView } from '@/components/DirectoryView'
@@ -41,30 +42,10 @@ import { ExpiryAlertsView } from '@/components/ExpiryAlertsView'
 import { StaffAccountsView } from '@/components/StaffAccountsView'
 
 export default function App() {
-  const now = useMinuteClock()
   const [dark, setDark] = useState(true)
   const [user, setUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
   const [health, setHealth] = useState({ jdbcConnected: false, isMySql: false, dbLabel: 'Memory DB' })
-  const [activeTab, setActiveTab] = useState('overview')
-
-  const [members, setMembers] = useState([])
-  const [walkIns, setWalkIns] = useState([])
-  const [walkInStats, setWalkInStats] = useState({ todayCount: 0, insideCount: 0, todayRevenue: 0, totalRevenue: 0 })
-  const [checkIns, setCheckIns] = useState([])
-  const [checkInStats, setCheckInStats] = useState({ activeFloorCount: 0, todayMemberCheckIns: 0 })
-  const [activeReservations, setActiveReservations] = useState([])
-  const [stationOccupancy, setStationOccupancy] = useState([])
-  const [selectedCheckInId, setSelectedCheckInId] = useState(null)
-  const [report, setReport] = useState(null)
-  const [drawerMember, setDrawerMember] = useState(null)
-  const [drawerOpen, setDrawerOpen] = useState(false)
-  const [cmdOpen, setCmdOpen] = useState(false)
-  const [memberModalOpen, setMemberModalOpen] = useState(false)
-  const [editingMember, setEditingMember] = useState(null)
-  const [prefillMember, setPrefillMember] = useState(null)
-  const [memberToDelete, setMemberToDelete] = useState(null)
-
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
@@ -81,78 +62,6 @@ export default function App() {
       .finally(() => setAuthChecked(true))
   }, [])
 
-  const loadWorkspaceData = async () => {
-    try {
-      const [mRes, wRes, cRes, rRes] = await Promise.all([
-        api('/api/members'),
-        api('/api/walkins'),
-        api('/api/checkins'),
-        api('/api/reports'),
-      ])
-      const list = mRes.members || []
-      setMembers(list)
-      setWalkIns(wRes.walkIns || [])
-      setWalkInStats({
-        todayCount: wRes.todayCount ?? 0,
-        insideCount: wRes.insideCount ?? 0,
-        todayRevenue: wRes.todayRevenue ?? 0,
-        totalRevenue: wRes.totalRevenue ?? 0,
-      })
-      setCheckIns(cRes.checkIns || [])
-      setCheckInStats({
-        activeFloorCount: cRes.activeFloorCount ?? 0,
-        todayMemberCheckIns: cRes.todayMemberCheckIns ?? 0,
-      })
-      setActiveReservations(cRes.activeReservations || [])
-      setStationOccupancy(cRes.stationOccupancy || [])
-      setReport(rRes)
-      setDrawerMember((prev) => (prev ? list.find((m) => m.userId === prev.userId) || null : null))
-      return list
-    } catch (error) {
-      toast.error(error.message)
-      return null
-    }
-  }
-
-  useEffect(() => {
-    if (user) {
-      // oxlint-disable-next-line react/set-state-in-effect -- Refresh the workspace after sign-in.
-      void loadWorkspaceData()
-    }
-  }, [user])
-
-  const renewMember = async (m) => {
-    try {
-      const res = await api(`/api/members/${m.userId}/renew`, { method: 'POST' })
-      const freshMembers = await loadWorkspaceData()
-      const fresh = freshMembers?.find((x) => x.userId === m.userId) || m
-      toast.success(`Renewed ${fresh.fullName}`, {
-        description: `1-month pass active through ${res.endDate}`,
-        action: {
-          label: 'Inspect Pass',
-          onClick: () => {
-            setDrawerMember(fresh)
-            setDrawerOpen(true)
-          },
-        },
-      })
-    } catch (error) {
-      toast.error(error.message)
-    }
-  }
-
-  const deleteMember = async (m) => {
-    try {
-      await api(`/api/members/${m.userId}`, { method: 'DELETE' })
-      toast.success(`Removed ${m.fullName} from roster`)
-      setDrawerOpen(false)
-      setDrawerMember(null)
-      await loadWorkspaceData()
-    } catch (error) {
-      toast.error(error.message)
-    }
-  }
-
   if (!user) {
     if (!authChecked) {
       return <div className="min-h-screen bg-background" />
@@ -166,12 +75,76 @@ export default function App() {
           onToggleDark={() => setDark(!dark)}
           onSuccess={(authUser) => {
             setUser(authUser)
-            setActiveTab('overview')
             toast.success(`Signed in as ${authUser.fullName}`)
           }}
         />
       </TooltipProvider>
     )
+  }
+
+  return <Workspace key={user.userId} user={user} setUser={setUser} health={health} dark={dark} setDark={setDark} />
+}
+
+function Workspace({ user, setUser, health, dark, setDark }) {
+  const now = useMinuteClock()
+  const [activeTab, setActiveTab] = useState('overview')
+
+  const [selectedCheckInId, setSelectedCheckInId] = useState(null)
+  const [drawerId, setDrawerId] = useState(null)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [cmdOpen, setCmdOpen] = useState(false)
+  const [memberModalOpen, setMemberModalOpen] = useState(false)
+  const [editingMember, setEditingMember] = useState(null)
+  const [prefillMember, setPrefillMember] = useState(null)
+  const [memberToDelete, setMemberToDelete] = useState(null)
+
+  const [data, setData] = useState({})
+  const members = data.members ?? []
+  const walkInStats = data.walkins ?? { todayCount: 0, insideCount: 0, todayRevenue: 0, totalRevenue: 0 }
+  const walkIns = walkInStats.walkIns ?? []
+  const checkInStats = data.checkins ?? {}
+  const { checkIns = [], activeReservations = [], stationOccupancy = [] } = checkInStats
+  const report = data.reports
+  const rates = data.rates ?? []
+  const drawerMember = members.find((member) => member.userId === drawerId) ?? null
+  const [workspace] = useState(() => createWorkspace(api, setData, toast.error))
+  const loadWorkspaceData = workspace.refresh
+
+  useEffect(() => {
+    void workspace.refresh()
+    return workspace.cancel
+  }, [workspace])
+
+  const renewMember = async (m) => {
+    try {
+      const { member, endDate } = await postJson(`/api/members/${m.userId}/renew`, { revision: m.renewalRevision })
+      void workspace.saved(member)
+      toast.success(`Renewed ${member.fullName}`, {
+        description: `1-month pass active through ${endDate}`,
+        action: {
+          label: 'Inspect Pass',
+          onClick: () => {
+            setDrawerId(member.userId)
+            setDrawerOpen(true)
+          },
+        },
+      })
+    } catch (error) {
+      toast.error(error.message)
+      void loadWorkspaceData()
+    }
+  }
+
+  const deleteMember = async (m) => {
+    try {
+      await api(`/api/members/${m.userId}`, { method: 'DELETE' })
+      toast.success(`Removed ${m.fullName} from roster`)
+      setDrawerOpen(false)
+      setDrawerId(null)
+      await workspace.removed(m.userId)
+    } catch (error) {
+      toast.error(error.message)
+    }
   }
 
   const isAdmin = (user.role || '').toLowerCase() === 'admin'
@@ -481,7 +454,7 @@ export default function App() {
                         checkInStats={checkInStats}
                         activeReservations={activeReservations}
                         onSelectMember={(m) => {
-                          setDrawerMember(m)
+                          setDrawerId(m.userId)
                           setDrawerOpen(true)
                         }}
                         onRenewMember={renewMember}
@@ -504,7 +477,7 @@ export default function App() {
                       <DirectoryView
                         members={members}
                         onSelectMember={(m) => {
-                          setDrawerMember(m)
+                          setDrawerId(m.userId)
                           setDrawerOpen(true)
                         }}
                         onNewMember={() => {
@@ -517,6 +490,7 @@ export default function App() {
 
                     {activeTab === 'walkins' && (
                       <WalkInsView
+                        rates={rates}
                         now={now}
                         walkIns={walkIns}
                         stats={walkInStats}
@@ -616,7 +590,7 @@ export default function App() {
           onToggleDark={() => setDark(!dark)}
           onNavigate={setActiveTab}
           onSelectMember={(m) => {
-            setDrawerMember(m)
+            setDrawerId(m.userId)
             setDrawerOpen(true)
           }}
           onNewMember={() => {
@@ -628,6 +602,7 @@ export default function App() {
         />
 
         <MemberFormModal
+          rates={rates}
           key={memberModalOpen}
           open={memberModalOpen}
           member={editingMember}
@@ -637,16 +612,14 @@ export default function App() {
             setEditingMember(null)
             setPrefillMember(null)
           }}
-          onSaved={() => {
+          onSaved={(member) => {
             setMemberModalOpen(false)
             setEditingMember(null)
             setPrefillMember(null)
-            void loadWorkspaceData()
+            void workspace.saved(member)
           }}
         />
       </div>
     </TooltipProvider>
   )
 }
-
-/* Sign-in view */

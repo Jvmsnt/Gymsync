@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * Zero-config binary snapshot persistence (gymsync.dat) for gymsyncapp.DataRepository.
+ * Zero-config binary snapshot persistence (gymsync.dat) for DataRepository.
  */
 final class GymsyncLocalStore {
     private static final String STORE_MAGIC = "GYMSYNC_STORE_V1";
@@ -63,7 +63,7 @@ final class GymsyncLocalStore {
         throw new IOException("Another GymSync instance is using " + file);
     }
 
-    static void save(Path localStorePath, gymsyncapp.DataRepository repo) throws IOException {
+    static void save(Path localStorePath, DataRepository repo) throws IOException {
         Path tmp = Files.createTempFile(localStorePath.getParent(), ".gymsync-", ".tmp");
         try {
             try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
@@ -71,7 +71,7 @@ final class GymsyncLocalStore {
                 out.writeInt(STORE_VERSION);
 
                 out.writeInt(repo.users.size());
-                for (gymsyncapp.User u : repo.users) {
+                for (User u : repo.users) {
                     out.writeInt(u.userId);
                     writeStr(out, u.username);
                     writeStr(out, u.passwordHash);
@@ -92,7 +92,7 @@ final class GymsyncLocalStore {
                 }
 
                 out.writeInt(repo.memberships.size());
-                for (gymsyncapp.Membership m : repo.memberships) {
+                for (Membership m : repo.memberships) {
                     out.writeInt(m.membershipId);
                     out.writeInt(m.userId);
                     writeStr(out, m.discountType);
@@ -103,7 +103,7 @@ final class GymsyncLocalStore {
                 }
 
                 out.writeInt(repo.exercises.size());
-                for (gymsyncapp.Exercise ex : repo.exercises) {
+                for (Exercise ex : repo.exercises) {
                     out.writeInt(ex.exerciseId);
                     writeStr(out, ex.name);
                     writeStr(out, ex.muscleGroup);
@@ -114,14 +114,14 @@ final class GymsyncLocalStore {
                 }
 
                 out.writeInt(repo.workoutPlans.size());
-                for (gymsyncapp.WorkoutPlan wp : repo.workoutPlans) {
+                for (WorkoutPlan wp : repo.workoutPlans) {
                     out.writeInt(wp.workoutPlanId);
                     out.writeInt(wp.userId);
                     writeStr(out, wp.planType);
                     writeStr(out, wp.goal);
                     writeDate(out, wp.dateCreated);
                     out.writeInt(wp.exercises.size());
-                    for (gymsyncapp.WorkoutPlanExercise wpe : wp.exercises) {
+                    for (WorkoutPlanExercise wpe : wp.exercises) {
                         out.writeInt(wpe.id);
                         out.writeInt(wpe.workoutPlanId);
                         out.writeInt(wpe.exerciseId);
@@ -135,7 +135,7 @@ final class GymsyncLocalStore {
                 }
 
                 out.writeInt(repo.walkIns.size());
-                for (gymsyncapp.WalkInVisit w : repo.walkIns) {
+                for (WalkInVisit w : repo.walkIns) {
                     out.writeInt(w.walkinId);
                     writeStr(out, w.fullName);
                     writeStr(out, w.contactNo);
@@ -150,7 +150,7 @@ final class GymsyncLocalStore {
                 }
 
                 out.writeInt(repo.memberCheckIns.size());
-                for (gymsyncapp.MemberCheckIn ci : repo.memberCheckIns) {
+                for (MemberCheckIn ci : repo.memberCheckIns) {
                     out.writeInt(ci.checkinId);
                     out.writeInt(ci.userId);
                     writeStr(out, ci.memberName);
@@ -161,7 +161,7 @@ final class GymsyncLocalStore {
                     writeStr(out, ci.planGoal);
                     writeStr(out, ci.splitDayLabel);
                     out.writeInt(ci.reservations.size());
-                    for (gymsyncapp.StationReservation sr : ci.reservations) {
+                    for (StationReservation sr : ci.reservations) {
                         out.writeInt(sr.reservationId);
                         out.writeInt(sr.checkinId);
                         out.writeInt(sr.userId);
@@ -194,13 +194,13 @@ final class GymsyncLocalStore {
         return count;
     }
 
-    static void load(Path file, gymsyncapp.DataRepository repo) throws IOException {
-        List<gymsyncapp.User> loadedUsers = new ArrayList<>();
-        List<gymsyncapp.Membership> loadedMemberships = new ArrayList<>();
-        List<gymsyncapp.Exercise> loadedExercises = new ArrayList<>();
-        List<gymsyncapp.WorkoutPlan> loadedPlans = new ArrayList<>();
-        List<gymsyncapp.WalkInVisit> loadedWalkIns = new ArrayList<>();
-        List<gymsyncapp.MemberCheckIn> loadedCheckIns = new ArrayList<>();
+    static void load(Path file, DataRepository repo) throws IOException {
+        List<User> loadedUsers = new ArrayList<>();
+        List<Membership> loadedMemberships = new ArrayList<>();
+        List<Exercise> loadedExercises = new ArrayList<>();
+        List<WorkoutPlan> loadedPlans = new ArrayList<>();
+        List<WalkInVisit> loadedWalkIns = new ArrayList<>();
+        List<MemberCheckIn> loadedCheckIns = new ArrayList<>();
 
         int maxUserId = 0, maxMemId = 0, maxExId = 0, maxPlanId = 0, maxPlanExId = 0;
         int maxWalkInId = 0, maxCheckInId = 0, maxResId = 0;
@@ -214,7 +214,7 @@ final class GymsyncLocalStore {
 
             int uCount = readCount(in);
             for (int i = 0; i < uCount; i++) {
-                gymsyncapp.User u = new gymsyncapp.User();
+                User u = new User();
                 u.userId = in.readInt();
                 u.username = readStr(in);
                 u.passwordHash = readStr(in);
@@ -238,7 +238,7 @@ final class GymsyncLocalStore {
 
             int mCount = readCount(in);
             for (int i = 0; i < mCount; i++) {
-                gymsyncapp.Membership m = new gymsyncapp.Membership();
+                Membership m = new Membership();
                 m.membershipId = in.readInt();
                 m.userId = in.readInt();
                 m.discountType = readStr(in);
@@ -252,7 +252,7 @@ final class GymsyncLocalStore {
 
             int eCount = readCount(in);
             for (int i = 0; i < eCount; i++) {
-                gymsyncapp.Exercise ex = new gymsyncapp.Exercise();
+                Exercise ex = new Exercise();
                 ex.exerciseId = in.readInt();
                 ex.name = readStr(in);
                 ex.muscleGroup = readStr(in);
@@ -266,7 +266,7 @@ final class GymsyncLocalStore {
 
             int pCount = readCount(in);
             for (int i = 0; i < pCount; i++) {
-                gymsyncapp.WorkoutPlan wp = new gymsyncapp.WorkoutPlan();
+                WorkoutPlan wp = new WorkoutPlan();
                 wp.workoutPlanId = in.readInt();
                 wp.userId = in.readInt();
                 wp.planType = readStr(in);
@@ -274,7 +274,7 @@ final class GymsyncLocalStore {
                 wp.dateCreated = readDate(in);
                 int peCount = readCount(in);
                 for (int j = 0; j < peCount; j++) {
-                    gymsyncapp.WorkoutPlanExercise wpe = new gymsyncapp.WorkoutPlanExercise();
+                    WorkoutPlanExercise wpe = new WorkoutPlanExercise();
                     wpe.id = in.readInt();
                     wpe.workoutPlanId = in.readInt();
                     wpe.exerciseId = in.readInt();
@@ -293,7 +293,7 @@ final class GymsyncLocalStore {
 
             int wCount = readCount(in);
             for (int i = 0; i < wCount; i++) {
-                gymsyncapp.WalkInVisit w = new gymsyncapp.WalkInVisit();
+                WalkInVisit w = new WalkInVisit();
                 w.walkinId = in.readInt();
                 w.fullName = readStr(in);
                 w.contactNo = readStr(in);
@@ -312,7 +312,7 @@ final class GymsyncLocalStore {
 
             int cCount = readCount(in);
             for (int i = 0; i < cCount; i++) {
-                gymsyncapp.MemberCheckIn ci = new gymsyncapp.MemberCheckIn();
+                MemberCheckIn ci = new MemberCheckIn();
                 ci.checkinId = in.readInt();
                 ci.userId = in.readInt();
                 ci.memberName = readStr(in);
@@ -324,7 +324,7 @@ final class GymsyncLocalStore {
                 ci.splitDayLabel = readStr(in);
                 int rCount = readCount(in);
                 for (int j = 0; j < rCount; j++) {
-                    gymsyncapp.StationReservation sr = new gymsyncapp.StationReservation();
+                    StationReservation sr = new StationReservation();
                     sr.reservationId = in.readInt();
                     sr.checkinId = in.readInt();
                     sr.userId = in.readInt();

@@ -1,3 +1,4 @@
+import { rateName, discountLabel } from '@/lib/rateLabels'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,7 @@ import {
 } from '@/components/ui/dialog'
 import { api } from '@/lib/api'
 
-export function MemberFormModal({ open, member, prefillMember, onClose, onSaved }) {
+export function MemberFormModal({ rates, open, member, prefillMember, onClose, onSaved }) {
   const isNew = !member
   const isUpgrade = isNew && !!prefillMember?.fromWalkInId
   const [form, setForm] = useState(() =>
@@ -44,28 +45,28 @@ export function MemberFormModal({ open, member, prefillMember, onClose, onSaved 
         }
   )
 
-  const rateFeeMap = { Regular: 1000, Student: 850, Senior: 800, PWD: 800 }
   const currentRate = form.discountType || 'Regular'
-  const needsRateId = currentRate !== 'Regular'
+  const tier = rates.find((rate) => rate.id === currentRate)
+  const needsRateId = tier?.needsId
 
   const submit = async (e) => {
     e.preventDefault()
+    if (!tier) {
+      return
+    }
     try {
-      if (isNew) {
-        const payload = prefillMember?.fromWalkInId
-          ? { ...form, fromWalkInId: String(prefillMember.fromWalkInId) }
-          : form
-        await api('/api/members', { method: 'POST', body: JSON.stringify(payload) })
-        toast.success(
-          isUpgrade
-            ? `Upgraded ${form.firstName} ${form.lastName} to Monthly Member`
-            : `Registered ${form.firstName} ${form.lastName} with 1-month pass`
-        )
+      const payload = isUpgrade ? { ...form, fromWalkInId: String(prefillMember.fromWalkInId) } : form
+      const result = await api(isNew ? '/api/members' : `/api/members/${member.userId}`, {
+        method: isNew ? 'POST' : 'PUT',
+        body: JSON.stringify(payload),
+      })
+      const name = `${form.firstName} ${form.lastName}`
+      if (isUpgrade) {
+        toast.success(`Upgraded ${name} to Monthly Member`)
       } else {
-        await api(`/api/members/${member.userId}`, { method: 'PUT', body: JSON.stringify(form) })
-        toast.success(`Updated profile for ${form.firstName} ${form.lastName}`)
+        toast.success(isNew ? `Registered ${name} with 1-month pass` : `Updated profile for ${name}`)
       }
-      onSaved()
+      onSaved(result.member)
     } catch (error) {
       toast.error(error.message)
     }
@@ -135,14 +136,15 @@ export function MemberFormModal({ open, member, prefillMember, onClose, onSaved 
               <Label>Membership Rate Tier *</Label>
               <Select
                 value={currentRate}
-                onValueChange={(v) => setForm({ ...form, discountType: v, discountIdNo: v === 'Regular' ? '' : form.discountIdNo })}
+                onValueChange={(v) => setForm({ ...form, discountType: v, discountIdNo: rates.find((rate) => rate.id === v)?.needsId ? form.discountIdNo : '' })}
               >
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Regular">Regular · ₱1,000 / mo</SelectItem>
-                  <SelectItem value="Student">Student · ₱850 / mo (15% Off)</SelectItem>
-                  <SelectItem value="Senior">Senior Citizen · ₱800 / mo (20% Off)</SelectItem>
-                  <SelectItem value="PWD">PWD · ₱800 / mo (20% Off)</SelectItem>
+                  {rates.map((rate) => (
+                    <SelectItem key={rate.id} value={rate.id}>
+                      {rateName(rate)} · ₱{rate.monthly.toLocaleString('en-US')} / mo{discountLabel(rate)}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -189,8 +191,8 @@ export function MemberFormModal({ open, member, prefillMember, onClose, onSaved 
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit">
-              {isNew ? `Activate Pass · ₱${rateFeeMap[currentRate] || 1000}` : 'Save Changes'}
+            <Button type="submit" disabled={!tier}>
+              {!tier ? 'Waiting for rates' : isNew ? `Activate Pass · ₱${tier.monthly}` : 'Save Changes'}
             </Button>
           </DialogFooter>
         </form>

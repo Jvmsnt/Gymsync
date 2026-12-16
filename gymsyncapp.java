@@ -131,7 +131,7 @@ public final class gymsyncapp extends JFrame {
             return f + l;
         }
     }
-    
+    //membership tab
     public static class Membership {
         static final Comparator<Membership> BY_END_DATE = Comparator
                 .comparing((Membership m) -> m.endDate).thenComparingInt(m -> m.membershipId);

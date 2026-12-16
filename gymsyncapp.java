@@ -23,7 +23,6 @@ import java.security.spec.InvalidKeySpecException;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -131,6 +130,9 @@ public final class gymsyncapp extends JFrame {
     }
 
     public static class Membership {
+        static final Comparator<Membership> BY_END_DATE = Comparator
+                .comparing((Membership m) -> m.endDate).thenComparingInt(m -> m.membershipId);
+
         public int membershipId;
         public int userId;
         public String discountType = "Regular";
@@ -908,15 +910,14 @@ public final class gymsyncapp extends JFrame {
         public Membership getLatestMembership(int userId) {
             return memberships.stream()
                     .filter(m -> m.userId == userId)
-                    .max(Comparator.comparing((Membership m) -> m.endDate).thenComparingInt(m -> m.membershipId))
+                    .max(Membership.BY_END_DATE)
                     .orElse(null);
         }
 
         public List<Membership> getMembershipsByUser(int userId) {
             return memberships.stream()
                     .filter(m -> m.userId == userId)
-                    .sorted(Comparator.comparing((Membership m) -> m.endDate)
-                            .thenComparingInt(m -> m.membershipId)
+                    .sorted(Membership.BY_END_DATE
                             .reversed())
                     .collect(Collectors.toList());
         }
@@ -4316,54 +4317,35 @@ public final class gymsyncapp extends JFrame {
             kpiRow.removeAll();
             tablesGrid.removeAll();
 
-            LocalDate today = LocalDate.now();
-            int activeCount = 0, expiredCount = 0, expiring7Count = 0;
-
+            var report = MembershipReport.from(repo, LocalDate.now());
             DefaultTableModel expSoonModel = new DefaultTableModel(new String[]{"Member", "End Date", "Remaining"}, 0) {
                 @Override public boolean isCellEditable(int r, int c) { return false; }
             };
 
-            for (User m : repo.getMembers()) {
-                Membership latest = repo.getLatestMembership(m.userId);
-                String st = latest != null ? latest.getComputedStatus(today) : "Expired";
-                long days = latest != null ? latest.getDaysRemaining(today) : -999;
-                if ("Active".equalsIgnoreCase(st)) {
-                    activeCount++;
-                    if (days >= 0 && days <= 7) {
-                        expiring7Count++;
-                        expSoonModel.addRow(new Object[]{m.getFullName(), latest.endDate, days + " days"});
-                    }
-                } else {
-                    expiredCount++;
-                }
+            for (var row : report.expiring()) {
+                expSoonModel.addRow(new Object[]{row.name(), row.endDate(), row.days() + " days"});
             }
 
-            int totalMembers = activeCount + expiredCount;
             DefaultTableModel r1Model = new DefaultTableModel(new String[]{"Pass Status", "Members", "Share"}, 0) {
                 @Override public boolean isCellEditable(int r, int c) { return false; }
             };
-            r1Model.addRow(new Object[]{"Active Passes", activeCount,
-                    totalMembers > 0 ? String.format(Locale.ROOT, "%.1f%%", (activeCount * 100.0) / totalMembers) : "0%"});
-            r1Model.addRow(new Object[]{"Expired Passes", expiredCount,
-                    totalMembers > 0 ? String.format(Locale.ROOT, "%.1f%%", (expiredCount * 100.0) / totalMembers) : "0%"});
-            r1Model.addRow(new Object[]{"Total Registered", totalMembers, "100.0%"});
+            r1Model.addRow(new Object[]{"Active Passes", report.active(),
+                    report.share(report.active())});
+            r1Model.addRow(new Object[]{"Expired Passes", report.expired(),
+                    report.share(report.expired())});
+            r1Model.addRow(new Object[]{"Total Registered", report.total(), "100.0%"});
 
-            Map<YearMonth, Integer> monthlyCounts = new TreeMap<>(Comparator.reverseOrder());
-            for (Membership m : repo.getAllMemberships()) {
-                YearMonth ym = YearMonth.from(m.startDate);
-                monthlyCounts.put(ym, monthlyCounts.getOrDefault(ym, 0) + 1);
-            }
             DefaultTableModel r3Model = new DefaultTableModel(new String[]{"Month (YYYY-MM)", "Renewals"}, 0) {
                 @Override public boolean isCellEditable(int r, int c) { return false; }
             };
-            for (Map.Entry<YearMonth, Integer> entry : monthlyCounts.entrySet()) {
-                r3Model.addRow(new Object[]{entry.getKey().toString(), entry.getValue()});
+            for (var entry : report.months().entrySet()) {
+                r3Model.addRow(new Object[]{entry.getKey().toString(), entry.getValue().count()});
             }
 
-            kpiRow.add(createKpiStatCard("TOTAL MEMBERS", String.valueOf(totalMembers), "Registered Athletes", TEXT_MUTED, VectorIcon.Kind.USERS));
-            kpiRow.add(createKpiStatCard("ACTIVE PASSES", String.valueOf(activeCount), "Cleared for Entry", NEON_EMERALD, VectorIcon.Kind.CHECK));
-            kpiRow.add(createKpiStatCard("EXPIRED PASSES", String.valueOf(expiredCount), "Needs Renewal", CORAL_RED, VectorIcon.Kind.REFRESH));
-            kpiRow.add(createKpiStatCard("EXPIRING <= 7 DAYS", String.valueOf(expiring7Count), "Upcoming Renewals", AMBER_GOLD, VectorIcon.Kind.BELL));
+            kpiRow.add(createKpiStatCard("TOTAL MEMBERS", String.valueOf(report.total()), "Registered Athletes", TEXT_MUTED, VectorIcon.Kind.USERS));
+            kpiRow.add(createKpiStatCard("ACTIVE PASSES", String.valueOf(report.active()), "Cleared for Entry", NEON_EMERALD, VectorIcon.Kind.CHECK));
+            kpiRow.add(createKpiStatCard("EXPIRED PASSES", String.valueOf(report.expired()), "Needs Renewal", CORAL_RED, VectorIcon.Kind.REFRESH));
+            kpiRow.add(createKpiStatCard("EXPIRING <= 7 DAYS", String.valueOf(report.expiring().size()), "Upcoming Renewals", AMBER_GOLD, VectorIcon.Kind.BELL));
 
             tablesGrid.add(wrapReportTable("1. Active vs. Expired Summary", new JTable(r1Model)));
             tablesGrid.add(wrapReportTable("2. Expiring Within 7 Days", new JTable(expSoonModel)));
@@ -4401,42 +4383,21 @@ public final class gymsyncapp extends JFrame {
             target = new java.io.File(target.getParentFile(), target.getName() + ".csv");
         }
 
-        LocalDate today = LocalDate.now();
-        int activeCount = 0, expiredCount = 0;
-        List<String[]> expiringRows = new ArrayList<>();
-        for (User m : repo.getMembers()) {
-            Membership latest = repo.getLatestMembership(m.userId);
-            String st = latest != null ? latest.getComputedStatus(today) : "Expired";
-            long days = latest != null ? latest.getDaysRemaining(today) : -999;
-            if ("Active".equalsIgnoreCase(st)) {
-                activeCount++;
-                if (days >= 0 && days <= 7) expiringRows.add(new String[]{m.getFullName(), latest.endDate.toString(), String.valueOf(days)});
-            } else {
-                expiredCount++;
-            }
-        }
-        int totalMembers = activeCount + expiredCount;
-
-        Map<YearMonth, Integer> monthlyCounts = new TreeMap<>(Comparator.reverseOrder());
-        for (Membership m : repo.getAllMemberships()) {
-            YearMonth ym = YearMonth.from(m.startDate);
-            monthlyCounts.put(ym, monthlyCounts.getOrDefault(ym, 0) + 1);
-        }
-
+        var report = MembershipReport.from(repo, LocalDate.now());
         StringBuilder csv = new StringBuilder();
         csv.append("Report 1: Active vs. Expired Summary\nPass Status,Members,Share\n");
-        csv.append("Active Passes,").append(activeCount).append(',')
-                .append(totalMembers > 0 ? String.format(Locale.ROOT, "%.1f%%", (activeCount * 100.0) / totalMembers) : "0%").append('\n');
-        csv.append("Expired Passes,").append(expiredCount).append(',')
-                .append(totalMembers > 0 ? String.format(Locale.ROOT, "%.1f%%", (expiredCount * 100.0) / totalMembers) : "0%").append('\n');
-        csv.append("Total Registered,").append(totalMembers).append(",100.0%\n\n");
+        csv.append("Active Passes,").append(report.active()).append(',')
+                .append(report.share(report.active())).append('\n');
+        csv.append("Expired Passes,").append(report.expired()).append(',')
+                .append(report.share(report.expired())).append('\n');
+        csv.append("Total Registered,").append(report.total()).append(",100.0%\n\n");
         csv.append("Report 2: Memberships Expiring Within 7 Days\nMember,End Date,Days Remaining\n");
-        for (String[] r : expiringRows) {
-            csv.append(GymsyncCodec.csvCell(r[0])).append(',').append(r[1]).append(',').append(r[2]).append('\n');
+        for (var r : report.expiring()) {
+            csv.append(GymsyncCodec.csvCell(r.name())).append(',').append(r.endDate()).append(',').append(r.days()).append('\n');
         }
         csv.append("\nReport 3: Monthly Renewals Log\nMonth (YYYY-MM),Renewals\n");
-        for (Map.Entry<YearMonth, Integer> entry : monthlyCounts.entrySet()) {
-            csv.append(entry.getKey()).append(',').append(entry.getValue()).append('\n');
+        for (var entry : report.months().entrySet()) {
+            csv.append(entry.getKey()).append(',').append(entry.getValue().count()).append('\n');
         }
 
         try {

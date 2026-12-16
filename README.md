@@ -2,6 +2,8 @@
 
 GymSync is a front-desk gym operations, membership, and workout-planning console built with a Java 17+ HTTP server ([GymsyncServer.java](GymsyncServer.java)), a React + Vite web frontend (`frontend/`), an optional Java Swing desktop mode ([gymsyncapp.java](gymsyncapp.java)), and a MySQL 8.0+ / SQLite JDBC repository.
 
+See the [exercise guide and media credits](Documentation/ExerciseDemos.md) for offline playback and the noncommercial rowing clip.
+
 ## Running GymSync
 
 ### Linux / macOS

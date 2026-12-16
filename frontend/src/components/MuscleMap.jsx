@@ -1,204 +1,87 @@
-import React from 'react'
-import { Cpu, Dumbbell } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Separator } from '@/components/ui/separator'
+import { Card } from '@/components/ui/card'
+import { exerciseDemo, muscleLabels } from '@/lib/demos'
+import { ExerciseDemo } from './ExerciseDemo'
 
-function computeMuscleHighlights(exercise) {
-  const prim = `${exercise.primaryMuscles || ''} ${exercise.name || ''} ${exercise.muscleGroup || ''}`.toLowerCase()
-  const sec = `${exercise.secondaryMuscles || ''}`.toLowerCase()
+const front = {
+  chest: 'M49 37 Q36 31 30 41 L33 51 Q40 55 49 51Z',
+  abs: 'M49 54 L43 54 Q41 67 45 81 L49 83Z',
+  obliques: 'M33 54 L41 55 L42 78 L35 73Z',
+  hipFlexors: 'M34 77 L45 84 L40 98 L32 86Z',
+  frontDelts: 'M39 34 Q26 31 25 47 L30 46Z',
+  sideDelts: 'M31 34 Q20 36 21 52 L26 47Z',
+  biceps: 'M24 50 Q19 55 18 66 Q27 67 30 48Z',
+  forearms: 'M17 68 Q11 70 10 92 L15 92 Q20 80 23 68Z',
+  quads: 'M32 89 Q27 101 33 130 L41 132 Q47 113 47 99 L41 102Z',
+}
+const back = {
+  traps: 'M49 23 L43 26 L32 33 L49 40Z',
+  upperBack: 'M49 42 L34 36 L31 46 L49 59Z',
+  lats: 'M31 48 Q33 66 44 74 L48 61Z',
+  rearDelts: 'M32 34 Q20 35 21 51 L31 46Z',
+  triceps: 'M22 52 L29 48 Q28 62 23 67 L18 65Z',
+  forearms: front.forearms,
+  glutes: 'M34 77 Q27 97 35 99 Q43 101 49 96 L49 81Z',
+  hamstrings: 'M32 101 Q28 111 34 133 L41 133 L47 100Z',
+  calves: 'M34 137 Q26 150 35 164 L39 164 Q47 146 40 137Z',
+}
+const groups = {
+  Chest: ['chest'], Back: ['upperBack', 'lats'], Arms: ['biceps', 'triceps'],
+  Shoulders: ['frontDelts', 'sideDelts', 'rearDelts'], Core: ['abs', 'obliques'],
+  Legs: ['quads', 'hamstrings', 'calves', 'glutes'],
+}
 
-  const hit = (keywords) => {
-    if (keywords.some((k) => prim.includes(k))) {
-      return 'primary'
-    }
-    if (keywords.some((k) => sec.includes(k))) {
-      return 'secondary'
-    }
-    return 'none'
-  }
-
-  const isFullBody = (exercise.muscleGroup || '').toLowerCase() === 'full body'
-
-  return {
-    chest: isFullBody ? 'secondary' : hit(['pectoral', 'chest', 'bench', 'push-up', 'pec deck']),
-    abs: isFullBody ? 'secondary' : hit(['abdominis', 'oblique', 'core', 'plank', 'crunch', 'chair']),
-    biceps: hit(['biceps', 'brachialis', 'curl']),
-    triceps: hit(['triceps', 'pushdown', 'dip']),
-    frontDelts: isFullBody ? 'secondary' : hit(['anterior', 'shoulder press', 'deltoid', 'lateral']),
-    rearDelts: hit(['rear delt', 'posterior deltoid', 'reverse fly']),
-    lats: isFullBody ? 'secondary' : hit(['latissimus', 'lats', 'rhomboid', 'trap', 'pulldown', 'pull-up', 'row']),
-    quads: isFullBody ? 'primary' : hit(['quadriceps', 'quads', 'leg press', 'leg extension', 'squat', 'lunge']),
-    hamstrings: isFullBody ? 'primary' : hit(['hamstring', 'glute', 'leg curl', 'lunge', 'squat', 'romanian']),
-    calves: isFullBody ? 'secondary' : hit(['gastrocnemius', 'soleus', 'calves', 'calf']),
-    forearms: hit(['forearm']),
-  }
+function Anatomy({ primary, secondary, muscles }) {
+  return (
+    <svg viewBox="0 0 100 193" aria-hidden="true" className="h-32 max-w-full">
+      <ellipse cx="50" cy="14" rx="10" ry="13" fill="#b6bdc5" />
+      {[false, true].map(mirror => (
+        <g key={String(mirror)} transform={mirror ? 'translate(100 0) scale(-1 1)' : undefined}>
+          <path fill="#c8cdd3" d="M50 21 H44 L42 28 L27 33 Q19 36 20 50 L16 66 Q11 70 9 92 L5 100 L7 109 L12 105 L16 93 L25 69 L31 55 L34 72 Q25 96 33 134 Q26 147 34 167 L33 178 L27 185 Q23 192 41 188 L42 160 Q46 152 43 132 L50 97Z" />
+          {Object.entries(muscles).map(([key, path]) => (
+            <path key={key} d={path} stroke="#f8fafc" strokeWidth=".85"
+              fill={primary.includes(key) ? '#c81d32' : secondary.includes(key) ? '#ff979c' : '#aab3bf'} />
+          ))}
+        </g>
+      ))}
+    </svg>
+  )
 }
 
 export function MusclePreviewCard({ exercise }) {
   if (!exercise) {
-    return (
-      <Card className="border-border bg-card shadow-none min-h-[460px] items-center justify-center text-center p-6">
-        <div className="h-12 w-12 rounded-full bg-surface-2 border border-border flex items-center justify-center mb-3">
-          <Dumbbell className="h-6 w-6 text-muted-foreground" />
-        </div>
-        <CardTitle className="text-base">No Exercise Selected</CardTitle>
-        <CardDescription className="text-sm max-w-[260px] mt-1.5">
-          Click any exercise row to inspect specific primary and secondary muscles worked, equipment station, and form cues.
-        </CardDescription>
-      </Card>
-    )
+    return <Card className="p-5 text-sm text-muted-foreground">Select an exercise to see its demonstration and form notes.</Card>
   }
-
-  const isMachine = exercise.isMachine ?? (exercise.equipment || '').toLowerCase().includes('machine')
-  const hl = computeMuscleHighlights(exercise)
-
-  const primaryFill = 'var(--volt)'
-  const secondaryFill = '#38BDF8'
-  const baseFill = 'var(--surface-3)'
-  const baseStroke = 'var(--border)'
-
-  const fillFor = (state) =>
-    state === 'primary' ? primaryFill : state === 'secondary' ? secondaryFill : baseFill
-
-  const primaryLabel = exercise.primaryMuscles || exercise.muscleGroup || 'Target Muscle'
-  const secondaryLabel = exercise.secondaryMuscles || 'Core Stabilizers'
-
+  const demo = exerciseDemo(exercise)
+  const labels = muscleLabels(exercise)
+  const targets = demo || { primary: groups[exercise.muscleGroup] || [], secondary: [] }
   return (
-    <Card className="border-border bg-card shadow-none py-5 gap-4">
-      <CardHeader className="px-5 flex flex-row items-start justify-between gap-3 space-y-0">
-        <div>
-          <p className="text-xs font-mono font-semibold uppercase tracking-[0.1em] text-volt">
-            {exercise.muscleGroup} · {exercise.difficulty} · {isMachine ? 'Machine' : 'Free / Body'}
-          </p>
-          <CardTitle className="text-lg mt-1">{exercise.name}</CardTitle>
+    <Card className="min-w-0 gap-4 p-4 shadow-none wrap-anywhere">
+      <div>
+        <h2 className="text-lg font-semibold">{exercise.name}</h2>
+        <p className="text-sm text-muted-foreground">{(exercise.equipment || "").replace('Machine: ', '')} · {exercise.difficulty}</p>
+      </div>
+      {demo ? <ExerciseDemo key={demo.file} demo={demo} /> :
+        <p className="text-sm text-muted-foreground">No matching demonstration. Use the form notes below.</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="grid grid-cols-2 rounded-lg bg-slate-50 p-1">
+          <Anatomy {...targets} muscles={front} />
+          <Anatomy {...targets} muscles={back} />
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-[#38BDF8]/15 px-3 py-1 font-mono text-xs font-semibold text-[#38BDF8]">
-          {isMachine ? <Cpu className="h-3.5 w-3.5" /> : <Dumbbell className="h-3.5 w-3.5" />}
-          {isMachine ? 'Machine' : 'Free'}
-        </span>
-      </CardHeader>
-
-      <Separator />
-
-      <CardContent className="px-5 space-y-4">
-        {/* Explicit Primary vs Secondary Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3.5 py-2 text-xs font-semibold">
-          <span className="inline-flex items-center gap-2 text-foreground">
-            <span className="h-3 w-3 rounded-sm bg-volt shrink-0" />
-            Primary Muscle
-          </span>
-          <span className="inline-flex items-center gap-2 text-foreground">
-            <span className="h-3 w-3 rounded-sm bg-[#38BDF8] shrink-0" />
-            Secondary Muscle
-          </span>
-        </div>
-
-        {/* Enlarged Front + Back Anatomical Muscle Diagram */}
-        <div className="rounded-xl border border-border bg-background p-4 grid grid-cols-2 gap-4 items-center">
-          {/* FRONT VIEW */}
-          <div className="flex flex-col items-center">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground mb-1">
-              Front View
-            </span>
-            <svg viewBox="0 0 144 214" className="w-28 h-40">
-              <circle cx="72" cy="22" r="13" fill={baseFill} stroke={baseStroke} strokeWidth="1.5" />
-              <rect x="46" y="42" width="52" height="68" rx="13" fill={baseFill} stroke={baseStroke} strokeWidth="1.5" />
-              {/* Chest (Pectorals) */}
-              <path d="M51 46 H70 V72 H54 L51 46 Z" fill={fillFor(hl.chest)} stroke={baseStroke} strokeWidth="0.8" />
-              <path d="M74 46 H93 L90 72 H74 V46 Z" fill={fillFor(hl.chest)} stroke={baseStroke} strokeWidth="0.8" />
-              {/* Abs / Core */}
-              <rect x="57" y="76" width="30" height="30" rx="5" fill={fillFor(hl.abs)} stroke={baseStroke} strokeWidth="0.8" />
-              {/* Front & Side Deltoids */}
-              <circle cx="42" cy="51" r="9" fill={fillFor(hl.frontDelts)} stroke={baseStroke} strokeWidth="1" />
-              <circle cx="102" cy="51" r="9" fill={fillFor(hl.frontDelts)} stroke={baseStroke} strokeWidth="1" />
-              {/* Biceps */}
-              <rect x="27" y="55" width="12" height="27" rx="5" fill={fillFor(hl.biceps)} stroke={baseStroke} strokeWidth="1" />
-              <rect x="105" y="55" width="12" height="27" rx="5" fill={fillFor(hl.biceps)} stroke={baseStroke} strokeWidth="1" />
-              {/* Forearms */}
-              <rect x="25" y="84" width="11" height="26" rx="5" fill={fillFor(hl.forearms)} stroke={baseStroke} strokeWidth="1" />
-              <rect x="108" y="84" width="11" height="26" rx="5" fill={fillFor(hl.forearms)} stroke={baseStroke} strokeWidth="1" />
-              {/* Quadriceps */}
-              <rect x="50" y="114" width="19" height="50" rx="7" fill={fillFor(hl.quads)} stroke={baseStroke} strokeWidth="1" />
-              <rect x="75" y="114" width="19" height="50" rx="7" fill={fillFor(hl.quads)} stroke={baseStroke} strokeWidth="1" />
-              {/* Shins / Ankles */}
-              <rect x="52" y="166" width="16" height="38" rx="6" fill={baseFill} stroke={baseStroke} strokeWidth="1" />
-              <rect x="76" y="166" width="16" height="38" rx="6" fill={baseFill} stroke={baseStroke} strokeWidth="1" />
-            </svg>
-          </div>
-
-          {/* BACK VIEW */}
-          <div className="flex flex-col items-center">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground mb-1">
-              Back View
-            </span>
-            <svg viewBox="0 0 144 214" className="w-28 h-40">
-              <circle cx="72" cy="22" r="13" fill={baseFill} stroke={baseStroke} strokeWidth="1.5" />
-              <rect x="46" y="42" width="52" height="68" rx="13" fill={baseFill} stroke={baseStroke} strokeWidth="1.5" />
-              {/* Upper Back / Lats / Traps */}
-              <path d="M50 45 H94 L85 84 H59 L50 45 Z" fill={fillFor(hl.lats)} stroke={baseStroke} strokeWidth="0.8" />
-              {/* Lower Back / Core Stabilizers */}
-              <rect x="58" y="86" width="28" height="20" rx="5" fill={fillFor(hl.abs)} stroke={baseStroke} strokeWidth="0.8" />
-              {/* Rear Delts */}
-              <circle cx="42" cy="51" r="9" fill={fillFor(hl.rearDelts)} stroke={baseStroke} strokeWidth="1" />
-              <circle cx="102" cy="51" r="9" fill={fillFor(hl.rearDelts)} stroke={baseStroke} strokeWidth="1" />
-              {/* Triceps */}
-              <rect x="27" y="55" width="12" height="27" rx="5" fill={fillFor(hl.triceps)} stroke={baseStroke} strokeWidth="1" />
-              <rect x="105" y="55" width="12" height="27" rx="5" fill={fillFor(hl.triceps)} stroke={baseStroke} strokeWidth="1" />
-              {/* Forearms */}
-              <rect x="25" y="84" width="11" height="26" rx="5" fill={fillFor(hl.forearms)} stroke={baseStroke} strokeWidth="1" />
-              <rect x="108" y="84" width="11" height="26" rx="5" fill={fillFor(hl.forearms)} stroke={baseStroke} strokeWidth="1" />
-              {/* Glutes & Hamstrings */}
-              <rect x="50" y="114" width="19" height="50" rx="7" fill={fillFor(hl.hamstrings)} stroke={baseStroke} strokeWidth="1" />
-              <rect x="75" y="114" width="19" height="50" rx="7" fill={fillFor(hl.hamstrings)} stroke={baseStroke} strokeWidth="1" />
-              {/* Calves */}
-              <rect x="52" y="166" width="16" height="38" rx="6" fill={fillFor(hl.calves)} stroke={baseStroke} strokeWidth="1" />
-              <rect x="76" y="166" width="16" height="38" rx="6" fill={fillFor(hl.calves)} stroke={baseStroke} strokeWidth="1" />
-            </svg>
-          </div>
-        </div>
-
-        {/* Specific Primary & Secondary Muscles Readout */}
-        <div className="space-y-3 rounded-xl border border-border bg-surface-2 p-4">
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-[0.08em] text-volt">
-              Primary Target Muscles
-            </span>
-            <p className="font-semibold text-sm mt-1 text-foreground">{primaryLabel}</p>
-          </div>
-          <Separator />
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#38BDF8]">
-              Secondary Assisted Muscles
-            </span>
-            <p className="font-medium text-sm mt-1 text-foreground">{secondaryLabel}</p>
-          </div>
-          <Separator />
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                Station
-              </span>
-              <p className="font-medium text-xs mt-1 text-foreground break-words">
-                {(exercise.equipment || '').replace('Machine: ', '')}
-              </p>
+        <dl className="min-w-32 flex-1 space-y-2 text-sm">
+          {['primary', 'secondary'].map(role => labels[role] && (
+            <div key={role}>
+              <dt className="flex items-center gap-2 text-xs font-medium capitalize text-muted-foreground">
+                <span className="size-3 rounded-sm" style={{ background: role === 'primary' ? '#c81d32' : '#ff979c' }} />{role}
+              </dt>
+              <dd className="font-medium">{labels[role]}</dd>
             </div>
-            <div>
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                Difficulty
-              </span>
-              <p className="font-mono text-xs mt-1 font-semibold text-[#22C55E]">{exercise.difficulty}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Form Notes */}
-        <div className="rounded-xl border border-border bg-surface-2 p-4 space-y-1.5">
-          <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Form Notes
-          </span>
-          <p className="text-sm leading-relaxed text-muted-foreground">{exercise.description}</p>
-        </div>
-      </CardContent>
+          ))}
+        </dl>
+      </div>
+      <div className="border-t pt-3">
+        <h3 className="text-sm font-semibold">Form notes</h3>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{exercise.description}</p>
+      </div>
     </Card>
   )
 }

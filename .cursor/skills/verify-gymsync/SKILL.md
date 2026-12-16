@@ -1,6 +1,6 @@
 ---
 name: verify-gymsync
-description: Verify GymSync's web desk in Chromium after changes to the dashboard, registration, pricing, renewals, check-ins or workout planning. Compare the visible results with a disposable SQLite database.
+description: Verify GymSync's web desk in Chromium after changes to the dashboard, registration, pricing, renewals, check-ins or workout planning and exercise demos. Compare the visible results with a disposable SQLite database.
 ---
 
 ## Launch
@@ -24,11 +24,11 @@ Run `.cursor/skills/verify-gymsync/verify.mjs --doctor` to stop after sign-in an
 
 ## Drive
 
-Run `.cursor/skills/verify-gymsync/verify.mjs`. The same doctor runs first. Follow [the map](features/README.md) for the six parts of the journey. Inspect the failing step before changing selectors or expectations. This covers the web desk with SQLite. Swing, MySQL and other entry points require separate evidence.
+Run `.cursor/skills/verify-gymsync/verify.mjs`. The same doctor runs first. Follow [the map](features/README.md) for the seven parts of the journey. Inspect the failing step before changing selectors or expectations. This covers the web desk with SQLite. Swing, MySQL and other entry points require separate evidence.
 
 ## Evidence
 
-Read the printed Evidence directory under the OS temporary directory. Require exit 0, a passed.txt containing desk, eight numbered screenshots with matching accessibility snapshots, and sqlite.json with the three saved cycles, open visit, plan and reservations. A doctor-only run writes doctor instead. On failure inspect stderr and failure.png if available. Copy evidence to durable storage before the OS clears temporary files. Never commit screenshots or database files.
+Read the printed Evidence directory under the OS temporary directory. Require exit 0, a passed.txt containing desk, nine numbered screenshots with matching accessibility snapshots, and sqlite.json with the three saved cycles, open visit, plan and reservations. A doctor-only run writes doctor instead. On failure inspect stderr and failure.png if available. Copy evidence to durable storage before the OS clears temporary files. Never commit screenshots or database files.
 
 ## Cleanup
 

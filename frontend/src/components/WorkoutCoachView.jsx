@@ -1,3 +1,4 @@
+import { muscleLabels } from '@/lib/demos'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Plus, Trash2, Zap } from 'lucide-react'
@@ -27,7 +28,7 @@ export function WorkoutCoachView({ members }) {
   const [plans, setPlans] = useState([])
   const [planId, setPlanId] = useState('')
   const [exercises, setExercises] = useState([])
-  const [selectedEx, setSelectedEx] = useState(null)
+  const [selectedIndex, setSelectedIndex] = useState(null)
 
   const [goal, setGoal] = useState(members[0]?.fitnessGoal || 'Bulk')
   const [level, setLevel] = useState(members[0]?.fitnessLevel || 'Beginner')
@@ -54,7 +55,7 @@ export function WorkoutCoachView({ members }) {
       const list = res.plans || []
       setPlans(list)
       setPlanId(list[0] ? String(list[0].workoutPlanId) : '')
-      setSelectedEx(null)
+      setSelectedIndex(null)
     } catch (error) {
       toast.error(error.message)
     }
@@ -107,6 +108,10 @@ export function WorkoutCoachView({ members }) {
       toast.error(error.message)
     }
   }
+
+  const selection = activePlan?.exercises[selectedIndex ?? 0]
+  const selectedExercise = selection && exercises.find(ex =>
+    ex.exerciseId === selection.exerciseId && ex.name === selection.exerciseName && ex.equipment === selection.equipment && ex.muscleGroup === selection.muscleGroup)
 
   return (
     <div className="space-y-5">
@@ -199,11 +204,11 @@ export function WorkoutCoachView({ members }) {
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className="xl:col-span-8 space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,38%)] gap-4 items-start">
+        <div className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex-1 min-w-[240px]">
-              <Select value={planId || 'none'} onValueChange={(v) => { setPlanId(v); setSelectedEx(null) }}>
+              <Select value={planId || 'none'} onValueChange={(v) => { setPlanId(v); setSelectedIndex(null) }}>
                 <SelectTrigger className="w-full bg-card border-input">
                   <SelectValue placeholder="No saved plans" />
                 </SelectTrigger>
@@ -242,7 +247,7 @@ export function WorkoutCoachView({ members }) {
           </div>
 
           <Card className="p-0 overflow-hidden border-border bg-card shadow-none">
-            <Table>
+            <Table className="table-fixed [&_td]:whitespace-normal [&_td]:wrap-anywhere [&_th]:whitespace-normal">
               <TableHeader>
                 <TableRow className="bg-surface-2 hover:bg-surface-2">
                   <TableHead className="font-mono text-xs uppercase tracking-wider">Day</TableHead>
@@ -254,14 +259,13 @@ export function WorkoutCoachView({ members }) {
               </TableHeader>
               <TableBody>
                 {(activePlan?.exercises || []).map((item, idx) => {
-                  const fullEx = exercises.find((e) => e.name.toLowerCase() === item.exerciseName.toLowerCase()) || null
-                  const defaultFirst = !selectedEx && idx === 0
-                  const isRowSelected = (selectedEx && fullEx && selectedEx.exerciseId === fullEx.exerciseId) || defaultFirst
+                  const labels = muscleLabels({ ...item, name: item.exerciseName })
+                  const isRowSelected = idx === (selectedIndex ?? 0)
                   const isMach = item.isMachine ?? (item.equipment || '').toLowerCase().includes('machine')
                   return (
                     <TableRow
                       key={idx}
-                      onClick={() => setSelectedEx(fullEx)}
+                      onClick={() => setSelectedIndex(idx)}
                       className={cn(
                         'cursor-pointer transition-colors',
                         isRowSelected ? 'bg-[#D4FF3F]/10 hover:bg-[#D4FF3F]/15' : 'hover:bg-surface-2/70'
@@ -271,25 +275,25 @@ export function WorkoutCoachView({ members }) {
                         {item.dayOfWeek}
                       </TableCell>
                       <TableCell className={cn('font-semibold text-sm', isRowSelected && 'text-volt')}>
-                        {item.exerciseName}
+                        <button type="button" aria-pressed={isRowSelected} className="min-h-8 text-start hover:underline">{item.exerciseName}</button>
                       </TableCell>
                       <TableCell>
                         <div className="text-xs leading-snug">
-                          <span className="font-semibold text-volt">{item.primaryMuscles || fullEx?.primaryMuscles || item.muscleGroup}</span>
-                          {(item.secondaryMuscles || fullEx?.secondaryMuscles) && (
-                            <p className="text-[#38BDF8] mt-0.5">+ {item.secondaryMuscles || fullEx?.secondaryMuscles}</p>
+                          <span className="font-semibold text-volt">{labels.primary}</span>
+                          {labels.secondary && (
+                            <p className="text-muted-foreground mt-0.5">+ {labels.secondary}</p>
                           )}
                         </div>
                       </TableCell>
                       <TableCell>
                         <span
                           className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold max-w-[155px]',
+                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold max-w-full',
                             isMach ? 'bg-[#38BDF8]/15 text-[#38BDF8]' : 'bg-[#22C55E]/15 text-[#22C55E]'
                           )}
                         >
                           <span className={cn('h-2 w-2 rounded-full shrink-0', isMach ? 'bg-[#38BDF8]' : 'bg-[#22C55E]')} />
-                          <span className="truncate">{(item.equipment || '').replace('Machine: ', '')}</span>
+                          <span className="wrap-anywhere">{(item.equipment || '').replace('Machine: ', '')}</span>
                         </span>
                       </TableCell>
                       <TableCell className="text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
@@ -310,13 +314,8 @@ export function WorkoutCoachView({ members }) {
           </Card>
         </div>
 
-        <div className="xl:col-span-4">
-          <MusclePreviewCard
-            exercise={
-              selectedEx ||
-              (activePlan?.exercises?.[0] ? exercises.find((e) => e.name === activePlan.exercises[0].exerciseName) : null)
-            }
-          />
+        <div className="min-w-0">
+          <MusclePreviewCard exercise={selectedExercise || (selection && { ...selection, name: selection.exerciseName })} />
         </div>
       </div>
 

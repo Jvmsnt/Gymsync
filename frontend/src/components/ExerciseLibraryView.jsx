@@ -1,3 +1,4 @@
+import { muscleLabels } from '@/lib/demos'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
@@ -85,7 +86,7 @@ export function ExerciseLibraryView() {
             label="Free Weights & Bodyweight"
           />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" disabled={!selected} onClick={() => { setEditing(selected); setModalOpen(true) }}>
             <Pencil className="h-3.5 w-3.5" />
             Edit
@@ -107,22 +108,22 @@ export function ExerciseLibraryView() {
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <Card className="xl:col-span-8 p-0 overflow-hidden border-border bg-card shadow-none">
-          <Table>
-            <TableHeader>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,38%)] gap-4 items-start">
+        <Card className="min-w-0 p-0 overflow-hidden [&_[data-slot=table-container]]:max-h-64 lg:[&_[data-slot=table-container]]:max-h-[68dvh] border-border bg-card shadow-none">
+          <Table className="table-fixed [&_td]:whitespace-normal [&_td]:wrap-anywhere [&_th]:whitespace-normal">
+            <TableHeader className="sticky top-0 z-10">
               <TableRow className="bg-surface-2 hover:bg-surface-2">
                 <TableHead className="w-12 font-mono text-xs uppercase tracking-wider">ID</TableHead>
                 <TableHead className="font-mono text-xs uppercase tracking-wider">Workout</TableHead>
                 <TableHead className="font-mono text-xs uppercase tracking-wider">Primary &amp; Secondary</TableHead>
-                <TableHead className="font-mono text-xs uppercase tracking-wider">Difficulty</TableHead>
-                <TableHead className="font-mono text-xs uppercase tracking-wider">Station</TableHead>
+                <TableHead className="hidden xl:table-cell font-mono text-xs uppercase tracking-wider">Difficulty</TableHead>
+                <TableHead className="hidden xl:table-cell font-mono text-xs uppercase tracking-wider">Station</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.map((ex) => {
+                const labels = muscleLabels(ex)
                 const isSelected = selected?.exerciseId === ex.exerciseId
-                const isMach = ex.isMachine ?? (ex.equipment || '').toLowerCase().includes('machine')
                 return (
                   <TableRow
                     key={ex.exerciseId}
@@ -135,26 +136,20 @@ export function ExerciseLibraryView() {
                     <TableCell className={cn('font-mono text-xs', isSelected ? 'text-volt' : 'text-muted-foreground')}>
                       #{ex.exerciseId}
                     </TableCell>
-                    <TableCell className={cn('font-semibold text-sm', isSelected && 'text-volt')}>{ex.name}</TableCell>
+                    <TableCell className={cn('font-semibold text-sm', isSelected && 'text-volt')}>
+                      <button type="button" aria-pressed={isSelected} className="min-h-8 text-start hover:underline">{ex.name}</button>
+                    </TableCell>
                     <TableCell>
                       <div className="text-xs leading-snug">
-                        <span className="font-semibold text-volt">{ex.primaryMuscles || ex.muscleGroup}</span>
-                        {ex.secondaryMuscles && (
-                          <p className="text-[#38BDF8] mt-0.5">+ {ex.secondaryMuscles}</p>
+                        <span className="font-semibold text-volt">{labels.primary}</span>
+                        {labels.secondary && (
+                          <p className="text-muted-foreground mt-0.5">+ {labels.secondary}</p>
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="text-xs font-medium text-muted-foreground">{ex.difficulty}</TableCell>
-                    <TableCell>
-                      <span
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold max-w-[155px]',
-                          isMach ? 'bg-[#38BDF8]/15 text-[#38BDF8]' : 'bg-[#22C55E]/15 text-[#22C55E]'
-                        )}
-                      >
-                        <span className={cn('h-2 w-2 rounded-full shrink-0', isMach ? 'bg-[#38BDF8]' : 'bg-[#22C55E]')} />
-                        <span className="truncate">{ex.equipment.replace('Machine: ', '')}</span>
-                      </span>
+                    <TableCell className="hidden xl:table-cell text-xs font-medium text-muted-foreground">{ex.difficulty}</TableCell>
+                    <TableCell className="hidden xl:table-cell text-xs">
+                      {ex.equipment.replace('Machine: ', '')}
                     </TableCell>
                   </TableRow>
                 )
@@ -162,7 +157,7 @@ export function ExerciseLibraryView() {
             </TableBody>
           </Table>
         </Card>
-        <div className="xl:col-span-4">
+        <div className="min-w-0">
           <MusclePreviewCard exercise={selected} />
         </div>
       </div>

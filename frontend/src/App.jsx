@@ -1373,7 +1373,7 @@ function WorkoutCoachView({ members }) {
       if (members[0].fitnessLevel) {setLevel(members[0].fitnessLevel)}
       if (members[0].fitnessGoal) {setGoal(members[0].fitnessGoal)}
     }
-  }, [members])
+  }, [memberId, members])
 
   const selectedMember = members.find((m) => String(m.userId) === String(memberId)) || null
 
@@ -1896,7 +1896,7 @@ function ExerciseLibraryView() {
     try {
       const data = await api('/api/exercises')
       setExercises(data.exercises || [])
-      if (!selectedId && data.exercises?.length) {setSelectedId(data.exercises[0].exerciseId)}
+      setSelectedId((id) => id || data.exercises?.[0]?.exerciseId || null)
     } catch (error) {
       toast.error(error.message)
     }

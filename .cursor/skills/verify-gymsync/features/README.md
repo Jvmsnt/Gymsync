@@ -1,6 +1,6 @@
 # GymSync web verification map
 
-Run `.cursor/skills/verify-gymsync/verify.mjs` after [setup](../SKILL.md). Each run starts with an empty roster, one administrator and seeded exercises. The five checks share one synthetic student and run in order.
+Run `.cursor/skills/verify-gymsync/verify.mjs` after [setup](../SKILL.md). Each run starts with an empty roster, one administrator and seeded exercises. The six checks share one synthetic student and run in order.
 
 | Check | Evidence |
 | --- | --- |
@@ -9,5 +9,6 @@ Run `.cursor/skills/verify-gymsync/verify.mjs` after [setup](../SKILL.md). Each 
 | [Renewal](renewals.md) | 03 preview and 04 history |
 | [Check-in](check-in.md) | 05 scanner and 06 open visit |
 | [Workout planning](workouts.md) | 06 exercises and station assignments |
+| [Dashboard](dashboard.md) | 07 confirmation and 08 renewed pass |
 
 Compare screenshots and accessibility snapshots with sqlite.json. Report a missing precondition as a failure with the last successful step. Only claim the entry points exercised here. Quick actions, walk-in upgrades, expiry alerts and custom workout editing need independent runs.

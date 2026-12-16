@@ -60,7 +60,9 @@ export function MagicCard(props) {
       const currentMode = modeRef.current
 
       if (currentMode === "orb") {
-        if (reason === "enter") {orbVisible.set(glowOpacityRef.current)}
+        if (reason === "enter") {
+          orbVisible.set(glowOpacityRef.current)
+        }
         else {orbVisible.set(0)}
         return
       }
@@ -87,11 +89,15 @@ export function MagicCard(props) {
 
   useEffect(() => {
     const handleGlobalPointerOut = (e) => {
-      if (!e.relatedTarget) {reset("global")}
+      if (!e.relatedTarget) {
+        reset("global")
+      }
     }
     const handleBlur = () => reset("global")
     const handleVisibility = () => {
-      if (document.visibilityState !== "visible") {reset("global")}
+      if (document.visibilityState !== "visible") {
+        reset("global")
+      }
     }
 
     window.addEventListener("pointerout", handleGlobalPointerOut)

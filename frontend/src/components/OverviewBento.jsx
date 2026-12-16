@@ -471,7 +471,9 @@ export function OverviewBento({
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (urgentQueue[0]) {onSelectMember(urgentQueue[0])}
+                  if (urgentQueue[0]) {
+                    onSelectMember(urgentQueue[0])
+                  }
                 }}
                 className="flex items-center gap-2.5 rounded-lg border border-input bg-surface-2 px-3.5 h-11 focus-within:border-volt transition-colors"
               >

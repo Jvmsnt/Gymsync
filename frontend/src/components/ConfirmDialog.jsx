@@ -22,7 +22,9 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false)
 
   const handleConfirm = async () => {
-    if (!onConfirm || busy) {return}
+    if (!onConfirm || busy) {
+      return
+    }
     setBusy(true)
     try {
       await onConfirm()

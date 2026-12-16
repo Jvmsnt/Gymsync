@@ -29,7 +29,11 @@ export async function drive(page, db, proof) {
   await capture('02-registration')
   const user = db.prepare("SELECT user_id, discount_type FROM User WHERE username='qa_river'").get()
   assert.equal(user.discount_type, 'Student')
-  const passes = () => db.prepare('SELECT start_date, end_date, fee_paid, discount_type FROM Membership WHERE user_id=? ORDER BY membership_id').all(user.user_id)
+  const memberships = db.prepare(`
+    SELECT start_date, end_date, fee_paid, discount_type
+    FROM Membership WHERE user_id=? ORDER BY membership_id
+  `)
+  const passes = () => memberships.all(user.user_id)
   assert.deepEqual(passes().map(p => p.fee_paid), [850])
 
   await member.click()
@@ -61,29 +65,38 @@ export async function drive(page, db, proof) {
   await capture('06-workout-stations')
 
   await navigate(/^Dashboard$/)
+  const saved = await verifyDashboardRenewal(page, passes, capture, cycles)
+  writeFileSync(join(proof, 'sqlite.json'), JSON.stringify({ user, cycles: saved, visit, stations, plan }, null, 2))
+}
+
+async function verifyDashboardRenewal(page, passes, capture, before) {
   const dashboard = page.getByRole('main', { name: 'Dashboard' })
-  await dashboard.getByRole('button', { name: /Member check-ins 1 1 on the floor now/ }).waitFor()
+  await dashboard.getByRole('button', { name: 'Member check-ins 1 1 on the floor now', exact: true }).waitFor()
   await dashboard.getByRole('searchbox').fill('qa_river')
-  const renew = dashboard.getByRole('button', { name: 'Renew River Vega' })
-  await renew.click()
-  const confirm = page.getByRole('dialog', { name: 'Renew for one month?' })
-  const dates = (await confirm.innerText()).match(/(\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2})/)
-  assert.ok(dates, 'Expected the renewal date range in the confirmation')
-  await capture('07-dashboard-preview')
-  await page.keyboard.press('Escape')
-  await confirm.waitFor({ state: 'hidden' })
-  await renew.and(page.locator(':focus')).waitFor()
-  assert.deepEqual(passes(), cycles)
+  const renew = dashboard.getByRole('button', { name: 'Renew River Vega', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Renew for one month?' })
 
   await renew.click()
-  await confirm.getByRole('button', { name: 'Renew pass' }).click()
-  await dashboard.locator(`time[datetime="${dates[2]}"]`).waitFor()
+  const preview = await dialog.getByText(/River Vega/).innerText()
+  await capture('07-dashboard-preview')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await renew.and(page.locator(':focus')).waitFor()
+  assert.deepEqual(passes(), before, 'Cancel must leave all membership cycles unchanged')
+
+  await renew.click()
+  await dialog.getByText(preview, { exact: true }).waitFor()
+  await dialog.getByRole('button', { name: 'Renew pass' }).click()
+  await dialog.waitFor({ state: 'hidden' })
   const saved = passes()
-  assert.equal(saved.length, 3)
-  assert.deepEqual(saved.slice(0, 2), cycles)
-  const last = saved.at(-1)
-  assert.deepEqual([last.start_date, last.end_date, last.fee_paid, last.discount_type],
-    [dates[1], dates[2], 850, 'Student'])
+  assert.equal(saved.length, before.length + 1)
+  assert.deepEqual(saved.slice(0, -1), before)
+  const cycle = saved.at(-1)
+  assert.equal(cycle.discount_type, 'Student')
+  assert.equal(cycle.fee_paid, 850)
+  assert.equal(preview, `River Vega · ${cycle.start_date} – ${cycle.end_date}`)
+  const member = dashboard.getByRole('button', { name: /^River Vega #/ })
+  await member.locator(`time[datetime="${cycle.end_date}"]`).waitFor()
   await capture('08-dashboard-renewed')
-  writeFileSync(join(proof, 'sqlite.json'), JSON.stringify({ user, cycles: saved, visit, stations, plan }, null, 2))
+  return saved
 }

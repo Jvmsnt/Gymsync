@@ -187,3 +187,23 @@
     color: #09090b !important;
   }
 }
+
+.workspace button:not(:disabled) {
+  cursor: pointer;
+}
+
+.workspace :is(button, summary, a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.workspace button {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace * {
+    transition: none;
+    animation: none;
+  }
+}

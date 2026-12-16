@@ -1,6 +1,6 @@
 const datasets = ['members', 'walkins', 'checkins', 'reports', 'rates']
 
-export function createWorkspace(read, publish, warn) {
+export function createWorkspace(read, publish, warn, onStatus) {
   let generation = 0
   let data = {}
 
@@ -15,12 +15,15 @@ export function createWorkspace(read, publish, warn) {
 
   async function refresh() {
     const current = ++generation
+    let failed = false
+    onStatus?.('loading')
     await Promise.all(datasets.map(async (name) => {
       let result
       try {
         result = await read(`/api/${name}`)
       } catch (error) {
         if (current === generation) {
+          failed = true
           warn(`Could not refresh ${name}. Data may be outdated. ${error.message}`)
         }
         return
@@ -29,6 +32,11 @@ export function createWorkspace(read, publish, warn) {
         update(name, name === 'members' ? result.members : result)
       }
     }))
+    if (current === generation) {
+      onStatus?.(failed ? 'error' : 'ready')
+      return !failed
+    }
+    return false
   }
 
   function saved(member) {

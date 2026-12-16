@@ -1,15 +1,14 @@
 import { useMinuteClock } from '@/lib/useMinuteClock'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AnimatePresence, motion } from 'motion/react'
 import {
-  Activity,
   Bell,
   ChevronsUpDown,
   Download,
   Dumbbell,
   LayoutDashboard,
   LogOut,
+  Menu,
   Plus,
   RefreshCw,
   ScanLine,
@@ -20,7 +19,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Toaster } from '@/components/ui/sonner'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { BaseActionMenu, StudioSwitch } from '@/components/BaseControls'
@@ -85,6 +84,18 @@ function Workspace({ user, setUser, health, dark, setDark }) {
   const now = useMinuteClock()
   const [activeTab, setActiveTab] = useState('overview')
 
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [loadState, setLoadState] = useState('loading')
+  const main = useRef(null)
+  const menuButton = useRef(null)
+
+  useEffect(() => {
+    document.title = `${main.current.getAttribute('aria-label')} · GymSync`
+    main.current.scrollTop = 0
+    main.current.focus()
+    return () => { document.title = 'GymSync' }
+  }, [activeTab])
+
   const [selectedCheckInId, setSelectedCheckInId] = useState(null)
   const [drawerId, setDrawerId] = useState(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -103,7 +114,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
   const report = data.reports
   const rates = data.rates ?? []
   const drawerMember = members.find((member) => member.userId === drawerId) ?? null
-  const [workspace] = useState(() => createWorkspace(api, setData, toast.error))
+  const [workspace] = useState(() => createWorkspace(api, setData, toast.error, setLoadState))
   const loadWorkspaceData = workspace.refresh
 
   useEffect(() => {
@@ -151,10 +162,10 @@ function Workspace({ user, setUser, health, dark, setDark }) {
       label: 'Operations',
       items: [
         { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-        { id: 'checkin', label: 'Member Check-In', icon: ScanLine, badge: checkInStats.activeFloorCount || null },
+        { id: 'checkin', label: 'Check-in', icon: ScanLine, badge: checkInStats.activeFloorCount || null },
         { id: 'directory', label: 'Members', icon: Users, badge: members.length },
-        { id: 'walkins', label: 'Walk-Ins', icon: UserCheck, badge: walkInStats.insideCount || null },
-        { id: 'radar', label: 'Expiring Soon', icon: Bell, badge: alertCount || null, alert: alertCount > 0 },
+        { id: 'walkins', label: 'Walk-ins', icon: UserCheck, badge: walkInStats.insideCount || null },
+        { id: 'radar', label: 'Renewals', icon: Bell, badge: alertCount || null, alert: alertCount > 0 },
       ],
     },
     {
@@ -181,30 +192,30 @@ function Workspace({ user, setUser, health, dark, setDark }) {
     .slice(0, 2)
     .toUpperCase()
 
-  const shiftLabel = now
-    .toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    .toUpperCase()
+  const date = now.toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 
   return (
     <TooltipProvider>
-      <div className="h-screen w-screen overflow-hidden flex bg-sidebar text-foreground">
+      <div className="workspace flex h-dvh flex-col bg-sidebar text-foreground md:flex-row"
+        onKeyDown={event => {
+          if (event.key === 'Escape' && menuOpen && !event.defaultPrevented) {
+            setMenuOpen(false)
+            menuButton.current.focus()
+          }
+        }}>
+        <a href="#workspace" className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-card focus:p-3">Skip to content</a>
+        <button type="button" ref={menuButton} className="flex items-center gap-2 border-b p-3 font-semibold md:hidden"
+          aria-expanded={menuOpen} aria-controls="navigation" onClick={() => setMenuOpen(!menuOpen)}>
+          <Menu className="size-5" /> GymSync <span className="ms-auto text-sm">{menuOpen ? 'Close menu' : 'Menu'}</span>
+        </button>
         <Toaster position="bottom-right" theme={dark ? 'dark' : 'light'} />
 
         {/* Sidebar */}
-        <aside className="no-print w-64 shrink-0 flex flex-col justify-between p-4 select-none border-r border-border bg-sidebar">
-          <div className="space-y-5">
-            {/* Brand */}
-            <div className="flex items-center justify-between px-1">
-              <div className="flex items-center gap-3">
-                <BrandMark className="h-9 w-9" />
-                <div>
-                  <p className="font-display text-base font-bold leading-none tracking-tight">GymSync</p>
-                  <p className="mt-1 font-mono text-xs text-muted-foreground">FRONT DESK</p>
-                </div>
-              </div>
-              <span className="rounded-md bg-[#D4FF3F]/15 px-2 py-0.5 font-mono text-xs font-semibold text-volt">
-                {isAdmin ? 'ADMIN' : 'STAFF'}
-              </span>
+        <aside id="navigation" className={cn('no-print w-full shrink-0 flex-col justify-between gap-6 overflow-y-auto border-e p-4 md:flex md:w-60', menuOpen ? 'flex max-md:max-h-[70dvh]' : 'hidden')}>
+          <div className="space-y-6">
+            <div className="hidden items-center gap-2.5 px-2 pt-1 md:flex">
+              <BrandMark />
+              <p className="font-display text-xl font-bold">GymSync</p>
             </div>
 
             {/* Quick search */}
@@ -214,18 +225,18 @@ function Workspace({ user, setUser, health, dark, setDark }) {
             >
               <span className="flex items-center gap-2">
                 <Search className="h-4 w-4" />
-                <span>Quick lookup...</span>
+                <span>Quick lookup…</span>
               </span>
               <kbd className="rounded border border-input bg-surface-3 px-1.5 py-0.5 font-mono text-xs text-foreground">
-                ⌘K
+                {navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}
               </kbd>
             </button>
 
             {/* Navigation */}
-            <div className="space-y-4">
+            <nav aria-label="Workspace" className="space-y-5">
               {navGroups.map((group) => (
                 <div key={group.label} className="space-y-1">
-                  <p className="px-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground/80">
+                  <p className="px-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                     {group.label}
                   </p>
                   <div className="space-y-1">
@@ -235,23 +246,19 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                       return (
                         <button type="button"
                           key={item.id}
-                          onClick={() => setActiveTab(item.id)}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => {
+                            setMenuOpen(false)
+                            setActiveTab(item.id)
+                            main.current.focus()
+                          }}
                           className={cn(
                             'relative w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer',
                             active
-                              ? 'text-foreground'
+                              ? 'bg-volt/10 text-foreground dark:text-volt'
                               : 'text-muted-foreground hover:text-foreground hover:bg-surface-2/60'
                           )}
                         >
-                          {active && (
-                            <motion.span
-                              layoutId="sidebarActiveNav"
-                              transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                              className="absolute inset-0 rounded-lg bg-surface-2 border border-input"
-                            >
-                              <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r bg-volt" />
-                            </motion.span>
-                          )}
                           <span className="relative z-10 flex items-center gap-2.5">
                             <Icon className={cn('h-4 w-4 shrink-0', active && 'text-volt')} />
                             <span>{item.label}</span>
@@ -261,11 +268,11 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                               className={cn(
                                 'relative z-10 rounded-md px-2 py-0.5 font-mono text-xs tabular-nums',
                                 item.alert
-                                  ? 'bg-[#F43F5E]/15 text-[#F43F5E] font-semibold'
+                                  ? 'bg-surface-3 text-foreground font-semibold'
                                   : 'bg-surface-3 text-muted-foreground'
                               )}
                             >
-                              {item.badge}
+                              {item.badge.toLocaleString('en-PH')}
                             </span>
                           )}
                         </button>
@@ -274,39 +281,19 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                   </div>
                 </div>
               ))}
-            </div>
+            </nav>
           </div>
 
           {/* Footer */}
           <div className="space-y-2.5 pt-3 border-t border-border">
-            <div className="px-3 py-2 rounded-lg bg-card border border-border">
-              <StudioSwitch
-                id="sidebar-theme-switch"
-                checked={dark}
-                onCheckedChange={setDark}
-                label="Dark Mode"
-                description={dark ? 'Dark theme' : 'Light theme'}
-              />
+            <div className="px-2 pt-2">
+              <StudioSwitch id="sidebar-theme-switch" checked={dark} onCheckedChange={setDark} label="Dark mode" />
+              <p className="mt-3 text-xs text-muted-foreground">{health.demo ? 'Demo data · resets on exit' : health.dbLabel}</p>
             </div>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 font-mono text-xs text-muted-foreground cursor-default">
-                  <span className="flex items-center gap-2">
-                    <Activity className="h-4 w-4 text-[#22C55E]" />
-                    <span>{health.dbLabel}</span>
-                  </span>
-                  <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                {health.demo ? 'Demo data is discarded on exit' : health.dbLabel}
-              </TooltipContent>
-            </Tooltip>
 
             <BaseActionMenu
               trigger={
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-input bg-surface-2 p-2.5 hover:bg-surface-3 transition-colors cursor-pointer">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-input bg-surface-2 p-2.5 hover:bg-surface-3 cursor-pointer">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Avatar className="h-8 w-8 border border-input">
                       <AvatarFallback className="bg-surface-3 font-mono text-[11px] font-semibold">
@@ -314,8 +301,8 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                       </AvatarFallback>
                     </Avatar>
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-foreground">{user.fullName}</p>
-                      <p className="truncate font-mono text-[10px] text-muted-foreground">@{user.username} · Desk</p>
+                      <p className="wrap-anywhere text-sm font-semibold text-foreground">{user.fullName}</p>
+                      <p className="text-xs text-muted-foreground">{isAdmin ? 'Administrator' : 'Staff'}</p>
                     </div>
                   </div>
                   <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
@@ -366,173 +353,124 @@ function Workspace({ user, setUser, health, dark, setDark }) {
         </aside>
 
         {/* Main content */}
-        <div className="flex-1 p-2.5 pl-2 flex flex-col overflow-hidden">
-          <section className="flex-1 rounded-xl border border-border bg-background flex flex-col overflow-hidden">
-            {/* Top bar */}
-            <header className="no-print h-15 shrink-0 border-b border-border bg-card px-6 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <span>GymSync</span>
-                <span className="font-mono">/</span>
-                <span className="font-semibold text-foreground">{currentNav?.label}</span>
+        <main id="workspace" ref={main} tabIndex={-1} aria-label={currentNav.label}
+          className="min-w-0 flex-1 overflow-y-auto bg-background px-4 py-5 outline-none lg:px-7 lg:py-7">
+          <div className="mx-auto max-w-7xl">
+            <header className="no-print mb-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                {activeTab === 'overview' && <h1 className="text-2xl font-bold">{currentNav.label}</h1>}
+                <p className="mt-1 text-sm text-muted-foreground">{date}</p>
               </div>
-
-              <div className="flex items-center gap-2.5">
-                <span className="hidden lg:inline-flex items-center gap-2 rounded-full bg-[#D4FF3F]/15 px-3 py-1 font-mono text-xs font-semibold text-volt">
-                  <span className="h-2 w-2 rounded-full bg-volt" />
-                  SHIFT LIVE · {shiftLabel}
-                </span>
-
-                {isAdmin && (
-                  <a href="/api/reports/csv" download>
-                    <Button variant="outline" size="sm" className="border-input bg-surface-2 hover:bg-surface-3 cursor-pointer text-xs">
-                      <Download className="h-3.5 w-3.5" />
-                      Export CSV
-                    </Button>
-                  </a>
-                )}
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setActiveTab('checkin')}
-                  className="border-[#22C55E]/40 bg-[#22C55E]/12 text-[#22C55E] hover:bg-[#22C55E]/20 cursor-pointer text-xs"
-                >
-                  <ScanLine className="h-3.5 w-3.5" />
-                  Member Check-In
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="ghost" size="icon" aria-label="Refresh dashboard" title="Refresh dashboard"
+                  disabled={loadState === 'loading'} onClick={async () => {
+                    if (await loadWorkspaceData()) { toast.success('Dashboard updated') }
+                  }}>
+                  <RefreshCw />
                 </Button>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setActiveTab('walkins')}
-                  className="border-[#38BDF8]/40 bg-[#38BDF8]/12 text-[#38BDF8] hover:bg-[#38BDF8]/20 cursor-pointer text-xs"
-                >
-                  <UserCheck className="h-3.5 w-3.5" />
-                  Walk-In
+                <Button variant="outline" onClick={() => {
+                  setEditingMember(null)
+                  setPrefillMember(null)
+                  setMemberModalOpen(true)
+                }}>
+                  <Plus /> Add member
                 </Button>
-
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    setEditingMember(null)
-                    setPrefillMember(null)
-                    setMemberModalOpen(true)
-                  }}
-                  className="cursor-pointer active:scale-[0.97] text-xs"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Register member
-                </Button>
-
-                <Button variant="ghost" size="icon-sm" onClick={loadWorkspaceData} title="Sync roster" className="cursor-pointer">
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </Button>
+                <Button variant="outline" onClick={() => setActiveTab('walkins')}><UserCheck /> Walk-in</Button>
+                <Button onClick={() => setActiveTab('checkin')}><ScanLine /> Check in</Button>
               </div>
             </header>
+            <div role="status">
+              {loadState === 'loading' && <p className="mb-3 text-sm">Updating records…</p>}
+              {loadState === 'error' && <p className="mb-3">Couldn’t update records. <button type="button" className="underline" onClick={loadWorkspaceData}>Try again</button></p>}
+            </div>
+            {activeTab === 'overview' && data.members && data.walkins && data.checkins && report && (
+              <OverviewBento
+                now={now}
+                members={members}
+                report={report}
+                walkInStats={walkInStats}
+                checkInStats={checkInStats}
+                activeReservations={activeReservations}
+                onSelectMember={(m) => {
+                  setDrawerId(m.userId)
+                  setDrawerOpen(true)
+                }}
+                onRenewMember={renewMember}
+                onNavigate={setActiveTab}
+              />
+            )}
 
-            {/* Page body */}
-            <main className="flex-1 overflow-y-auto px-7 py-6">
-              <div className="mx-auto max-w-6xl">
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={activeTab}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16, ease: 'easeOut' }}
-                  >
-                    {activeTab === 'overview' && (
-                      <OverviewBento
-                        now={now}
-                        members={members}
-                        report={report}
-                        walkInStats={walkInStats}
-                        checkInStats={checkInStats}
-                        activeReservations={activeReservations}
-                        onSelectMember={(m) => {
-                          setDrawerId(m.userId)
-                          setDrawerOpen(true)
-                        }}
-                        onRenewMember={renewMember}
-                        onNavigate={setActiveTab}
-                      />
-                    )}
+            {activeTab === 'checkin' && (
+              <MemberCheckInView
+                members={members}
+                checkIns={checkIns}
+                stationOccupancy={stationOccupancy}
+                selectedCheckInId={selectedCheckInId}
+                onSelectCheckInId={setSelectedCheckInId}
+                onRefresh={loadWorkspaceData}
+              />
+            )}
 
-                    {activeTab === 'checkin' && (
-                      <MemberCheckInView
-                        members={members}
-                        checkIns={checkIns}
-                        stationOccupancy={stationOccupancy}
-                        selectedCheckInId={selectedCheckInId}
-                        onSelectCheckInId={setSelectedCheckInId}
-                        onRefresh={loadWorkspaceData}
-                      />
-                    )}
+            {activeTab === 'directory' && (
+              <DirectoryView
+                members={members}
+                onSelectMember={(m) => {
+                  setDrawerId(m.userId)
+                  setDrawerOpen(true)
+                }}
+                onNewMember={() => {
+                  setEditingMember(null)
+                  setPrefillMember(null)
+                  setMemberModalOpen(true)
+                }}
+              />
+            )}
 
-                    {activeTab === 'directory' && (
-                      <DirectoryView
-                        members={members}
-                        onSelectMember={(m) => {
-                          setDrawerId(m.userId)
-                          setDrawerOpen(true)
-                        }}
-                        onNewMember={() => {
-                          setEditingMember(null)
-                          setPrefillMember(null)
-                          setMemberModalOpen(true)
-                        }}
-                      />
-                    )}
+            {activeTab === 'walkins' && (
+              <WalkInsView
+                rates={rates}
+                now={now}
+                walkIns={walkIns}
+                stats={walkInStats}
+                isAdmin={isAdmin}
+                onRefresh={loadWorkspaceData}
+                onUpgradeToMonthly={(w) => {
+                  const parts = (w.fullName || '').trim().split(/\s+/)
+                  const firstName = parts[0] || ''
+                  const lastName = parts.slice(1).join(' ')
+                  const baseUser = (firstName + (lastName ? '_' + lastName[0] : ''))
+                    .toLowerCase()
+                    .replaceAll(/[^a-z0-9_]/g, '')
+                  setEditingMember(null)
+                  setPrefillMember({
+                    username: baseUser,
+                    firstName,
+                    lastName,
+                    contactNo: w.contactNo || '09',
+                    discountType: w.discountType || 'Regular',
+                    discountIdNo: w.discountIdNo || '',
+                    fromWalkInId: w.walkinId,
+                  })
+                  setMemberModalOpen(true)
+                }}
+              />
+            )}
 
-                    {activeTab === 'walkins' && (
-                      <WalkInsView
-                        rates={rates}
-                        now={now}
-                        walkIns={walkIns}
-                        stats={walkInStats}
-                        isAdmin={isAdmin}
-                        onRefresh={loadWorkspaceData}
-                        onUpgradeToMonthly={(w) => {
-                          const parts = (w.fullName || '').trim().split(/\s+/)
-                          const firstName = parts[0] || ''
-                          const lastName = parts.slice(1).join(' ')
-                          const baseUser = (firstName + (lastName ? '_' + lastName[0] : ''))
-                            .toLowerCase()
-                            .replaceAll(/[^a-z0-9_]/g, '')
-                          setEditingMember(null)
-                          setPrefillMember({
-                            username: baseUser,
-                            firstName,
-                            lastName,
-                            contactNo: w.contactNo || '09',
-                            discountType: w.discountType || 'Regular',
-                            discountIdNo: w.discountIdNo || '',
-                            fromWalkInId: w.walkinId,
-                          })
-                          setMemberModalOpen(true)
-                        }}
-                      />
-                    )}
-
-                    {activeTab === 'workouts' && <WorkoutsHubView isAdmin={isAdmin} members={members} />}
-                    {activeTab === 'radar' && <ExpiryAlertsView onRenewMember={renewMember} members={members} />}
-                    {activeTab === 'team' && isAdmin && (
-                      <StaffAccountsView
-                        currentUser={user}
-                        onCurrentUserUpdated={(updated) => {
-                          setUser(updated)
-                          if ((updated.role || '').toLowerCase() !== 'admin') {
-                            setActiveTab('overview')
-                          }
-                        }}
-                      />
-                    )}
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-            </main>
-          </section>
-        </div>
+            {activeTab === 'workouts' && <WorkoutsHubView isAdmin={isAdmin} members={members} />}
+            {activeTab === 'radar' && <ExpiryAlertsView onRenewMember={renewMember} members={members} />}
+            {activeTab === 'team' && isAdmin && (
+              <StaffAccountsView
+                currentUser={user}
+                onCurrentUserUpdated={(updated) => {
+                  setUser(updated)
+                  if ((updated.role || '').toLowerCase() !== 'admin') {
+                    setActiveTab('overview')
+                  }
+                }}
+              />
+            )}
+          </div>
+        </main>
 
         {/* Member pass drawer */}
         <MemberDrawer

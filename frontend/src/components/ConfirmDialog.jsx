@@ -18,6 +18,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = true,
   onConfirm,
+  onCloseAutoFocus,
 }) {
   const [busy, setBusy] = useState(false)
 
@@ -36,7 +37,7 @@ export function ConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-md bg-card border-input">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-md bg-card border-input">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}

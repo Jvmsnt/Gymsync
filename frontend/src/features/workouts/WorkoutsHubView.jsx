@@ -1,6 +1,6 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { WorkoutCoachView } from '@/components/WorkoutCoachView'
-import { ExerciseLibraryView } from '@/components/ExerciseLibraryView'
+import { WorkoutCoachView } from '@/features/workouts/WorkoutCoachView'
+import { ExerciseLibraryView } from '@/features/workouts/ExerciseLibraryView'
 
 export function WorkoutsHubView({ isAdmin, members }) {
   return (

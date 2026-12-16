@@ -6,7 +6,7 @@ import { credits, exerciseDemo, muscleLabels } from '../src/lib/demos.js'
 import catalog from '../src/lib/exercises.json' with { type: 'json' }
 
 test('every seeded exercise maps to a distinct credited guide', () => {
-  const java = readFileSync(new URL('../../GymsyncDemoSeeds.java', import.meta.url), 'utf8')
+  const java = readFileSync(new URL('../../backend/src/GymsyncDemoSeeds.java', import.meta.url), 'utf8')
   const seeds = [...java.matchAll(/addSeedExercise\(repo, "([^"]+)", "([^"]+)", "[^"]+", "([^"]+)"/g)]
   assert.equal(seeds.length, catalog.exercises.length)
   const files = new Set()

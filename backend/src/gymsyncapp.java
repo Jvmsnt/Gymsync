@@ -1744,9 +1744,10 @@ public final class gymsyncapp extends JFrame {
             model.setRowCount(0);
             LocalDate today = LocalDate.now();
             int total = 0, active = 0, expiring = 0, expired = 0;
+            var latestByMember = Membership.latestByMember(repo.getAllMemberships());
             for (User m : repo.getMembers()) {
                 total++;
-                Membership latest = repo.getLatestMembership(m.userId);
+                Membership latest = latestByMember.get(m.userId);
                 String endStr = latest != null ? latest.endDate.toString() : "N/A";
                 String status = latest != null ? latest.getComputedStatus(today) : "Expired";
                 long daysLeft = latest != null ? latest.getDaysRemaining(today) : -999;
@@ -2245,28 +2246,13 @@ public final class gymsyncapp extends JFrame {
         Runnable loadAlerts = () -> {
             model.setRowCount(0);
             LocalDate today = LocalDate.now();
-            for (User m : repo.getMembers()) {
-                Membership latest = repo.getLatestMembership(m.userId);
-                String status = latest != null ? latest.getComputedStatus(today) : "Expired";
-                long days = latest != null ? latest.getDaysRemaining(today) : -999;
-
-                if ("Expired".equalsIgnoreCase(status)) {
-                    model.addRow(new Object[]{
-                            m.userId, m.getFullName(), m.contactNo,
-                            m.emergencyContactName + " (" + m.emergencyContactNo + ")",
-                            latest != null ? latest.endDate.toString() : "None",
-                            "Expired",
-                            latest != null ? Math.abs(days) + " days overdue" : "No pass"
-                    });
-                } else if (days >= 0 && days <= 7) {
-                    model.addRow(new Object[]{
-                            m.userId, m.getFullName(), m.contactNo,
-                            m.emergencyContactName + " (" + m.emergencyContactNo + ")",
-                            latest.endDate.toString(),
-                            "Expiring Soon",
-                            days + " days remaining"
-                    });
-                }
+            for (var alert : MembershipAlert.from(repo, today)) {
+                var m = alert.member();
+                model.addRow(new Object[]{
+                        m.userId, m.getFullName(), m.contactNo,
+                        m.emergencyContactName + " (" + m.emergencyContactNo + ")",
+                        alert.endDate(), alert.status(), alert.timeline()
+                });
             }
         };
         loadAlerts.run();

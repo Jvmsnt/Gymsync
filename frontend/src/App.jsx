@@ -1,4 +1,4 @@
-import { useMinuteClock } from '@/lib/useMinuteClock'
+import { useClock } from '@/lib/useClock'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -24,20 +24,21 @@ import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { BaseActionMenu, StudioSwitch } from '@/components/BaseControls'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { MemberDrawer } from '@/components/MemberDrawer'
+import { MemberDrawer } from '@/features/members/MemberDrawer'
 import { CommandMenu } from '@/components/CommandMenu'
+import { needsRenewal } from '@/features/members/renewals'
 import { OverviewBento } from '@/components/OverviewBento'
-import { WalkInsView } from '@/components/WalkInsView'
-import { MemberCheckInView } from '@/components/MemberCheckInView'
+import { WalkInsView } from '@/features/visits/WalkInsView'
+import { MemberCheckInView } from '@/features/visits/MemberCheckInView'
 import { cn } from '@/lib/utils'
 import { api, postJson } from '@/lib/api'
 import { createWorkspace } from '@/lib/workspace'
 import { BrandMark } from '@/components/BrandMark'
 import { LoginView } from '@/components/LoginView'
-import { DirectoryView } from '@/components/DirectoryView'
-import { MemberFormModal } from '@/components/MemberFormModal'
-import { WorkoutsHubView } from '@/components/WorkoutsHubView'
-import { ExpiryAlertsView } from '@/components/ExpiryAlertsView'
+import { DirectoryView } from '@/features/members/DirectoryView'
+import { MemberFormModal } from '@/features/members/MemberFormModal'
+import { WorkoutsHubView } from '@/features/workouts/WorkoutsHubView'
+import { ExpiryAlertsView } from '@/features/members/ExpiryAlertsView'
 import { StaffAccountsView } from '@/components/StaffAccountsView'
 
 export default function App() {
@@ -81,7 +82,7 @@ export default function App() {
 }
 
 function Workspace({ user, setUser, health, dark, setDark }) {
-  const now = useMinuteClock()
+  const now = useClock()
   const [activeTab, setActiveTab] = useState('overview')
 
   const [menuOpen, setMenuOpen] = useState(false)
@@ -155,7 +156,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
   }
 
   const isAdmin = (user.role || '').toLowerCase() === 'admin'
-  const alertCount = members.filter((m) => m.status !== 'Active' || (m.daysRemaining >= 0 && m.daysRemaining <= 7)).length
+  const due = members.filter(needsRenewal)
 
   const navGroups = [
     {
@@ -165,7 +166,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
         { id: 'checkin', label: 'Check-in', icon: ScanLine, badge: checkInStats.activeFloorCount || null },
         { id: 'directory', label: 'Members', icon: Users, badge: members.length },
         { id: 'walkins', label: 'Walk-ins', icon: UserCheck, badge: walkInStats.insideCount || null },
-        { id: 'radar', label: 'Renewals', icon: Bell, badge: alertCount || null, alert: alertCount > 0 },
+        { id: 'radar', label: 'Renewals', icon: Bell, badge: due.length || null, alert: due.length > 0 },
       ],
     },
     {
@@ -385,6 +386,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
             </div>
             {activeTab === 'overview' && data.members && data.walkins && data.checkins && report && (
               <OverviewBento
+                due={due}
                 now={now}
                 members={members}
                 report={report}
@@ -457,7 +459,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
             )}
 
             {activeTab === 'workouts' && <WorkoutsHubView isAdmin={isAdmin} members={members} />}
-            {activeTab === 'radar' && <ExpiryAlertsView onRenewMember={renewMember} members={members} />}
+            {activeTab === 'radar' && <ExpiryAlertsView onRenewMember={renewMember} alerts={due} />}
             {activeTab === 'team' && isAdmin && (
               <StaffAccountsView
                 currentUser={user}

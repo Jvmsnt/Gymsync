@@ -15,7 +15,16 @@ final class ApiResponses {
     }
 
     GymsyncCodec.RawJson memberDetail(User m, LocalDate today) {
-        Membership latest = repo.getLatestMembership(m.userId);
+        return memberDetail(m, repo.getLatestMembership(m.userId), today);
+    }
+
+    GymsyncCodec.RawJson members(LocalDate today) {
+        var latest = Membership.latestByMember(repo.getAllMemberships());
+        return GymsyncCodec.arr(repo.getMembers().stream()
+                .map(m -> memberDetail(m, latest.get(m.userId), today)).toList());
+    }
+
+    private GymsyncCodec.RawJson memberDetail(User m, Membership latest, LocalDate today) {
         String status = latest != null ? latest.getComputedStatus(today) : "Expired";
         long days = latest != null ? latest.getDaysRemaining(today) : -999;
         String bal = latest != null ? (days >= 0 ? days + "d left" : Math.abs(days) + "d overdue") : "None";

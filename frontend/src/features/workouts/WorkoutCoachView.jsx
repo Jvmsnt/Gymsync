@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { MusclePreviewCard } from '@/components/MuscleMap'
+import { MusclePreviewCard } from '@/features/workouts/MuscleMap'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 

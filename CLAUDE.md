@@ -24,10 +24,9 @@ Open the URL printed by Vite. It proxies `/api` to port 8080. The Java server it
 
 ## Follow a change through the code
 
-- Start in `frontend/src/App.jsx` for the React application shell, session state, JSON request helper and many feature views. Check `frontend/src/components/` for the dashboard, member drawer, check-ins and walk-ins. Shared controls live in `frontend/src/components/ui/`, with Tailwind styles in `frontend/src/index.css`. The `@` alias resolves to `frontend/src`.
-- Trace the request through `GymsyncServer.java` → `handleApi` → the feature route handler. Keep permissions enforced on the server, preserve session and origin checks, and return errors in the JSON `error` field consumed by the UI. `GymsyncCodec.java` handles JSON and CSV cell escaping.
-- Read `gymsyncapp.java` even for web-only work. It contains shared models, `BusinessRules`, `SecurityUtil` and `DataRepository` alongside the legacy Swing UI. Changes to shared logic can affect both interfaces.
-- For example, a member check-in change spans `MemberCheckInView.jsx`, `/api/checkins`, `handleCheckInRoutes`, and the `MemberCheckIn` model and repository in `gymsyncapp.java`. Check walk-in behavior separately under `/api/walkins`.
+- Start in `frontend/src/App.jsx` for session state and navigation. The HTTP client lives in `frontend/src/lib/api.js`. Look under `frontend/src/features/` for members, visits and workouts, and `frontend/src/components/` for the dashboard and shared controls.
+- Follow requests through `backend/src/GymsyncServer.java` from `handleApi` to the feature route. Preserve permissions, session and origin checks, and JSON errors in the `error` field. `GymsyncCodec.java` handles JSON and CSV cell escaping.
+- Both the web desk and Swing client (`gymsyncapp.java`) use the models and `DataRepository` in `backend/src/`. For check-ins, trace `MemberCheckInView.jsx` through `/api/checkins` to `CheckInPlanner` and `VisitWrites`. Check walk-ins separately under `/api/walkins`.
 
 ## Protect existing data
 
@@ -39,6 +38,6 @@ For persisted field changes, check local round trips in `GymsyncLocalStore.java`
 
 ## Verify before handing off
 
-- Add regression coverage in `GymsyncTest.java`. Run `./test.sh` for Java 17 compilation, unit tests and HTTP integration tests. For permission changes, exercise both allowed and denied requests.
-- After frontend changes, run `npm --prefix frontend run build` and smoke-test the affected workflow on port 8080. Include regenerated `frontend/dist/` files, including removed and new hashed assets. CI rebuilds and checks for drift.
-- Java sources are listed explicitly in multiple build commands. When adding a source file, check `run.sh`, `run.bat`, `test.sh`, `build-release.ps1` and `.github/workflows/release.yml` for lists that need updating.
+- Add Java regressions under `backend/test/`. Run `./test.sh` for Java 17 compilation, unit tests and HTTP integration tests. For permission changes, exercise both allowed and denied requests.
+- Add each production Java source to `sources.txt`. The launchers, tests, browser verification and release build share this list.
+- Follow [AGENTS.md](AGENTS.md) for frontend lint, tests, build, committed assets and the isolated browser journey.

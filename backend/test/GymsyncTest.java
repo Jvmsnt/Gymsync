@@ -96,6 +96,7 @@ public final class GymsyncTest {
         for (int id = 1; id <= 5; id++) {
             var member = new User();
             member.userId = id;
+            member.role = "Member";
             member.firstName = "Member";
             member.lastName = String.valueOf(id);
             members.add(member);
@@ -121,6 +122,24 @@ public final class GymsyncTest {
         assertEquals(4, november.count(), "Monthly cycles");
         assertNear(3206, november.revenue(), "Monthly payments");
         assertNear(4010, report.revenue(), "All payments including older passes");
+
+        try (var repo = new DataRepository("memory", "")) {
+            repo.users.addAll(members);
+            repo.memberships.addAll(passes);
+            var alerts = MembershipAlert.from(repo, today);
+            assertEquals(List.of("0 days remaining", "7 days remaining", "1 days overdue", "No pass"),
+                    alerts.stream().map(MembershipAlert::timeline).toList(), "Alert order and expiry window");
+            assertEquals(List.of("Expiring Soon", "Expiring Soon", "Expired", "Expired"),
+                    alerts.stream().map(MembershipAlert::status).toList(), "Alert labels");
+            var tie = new Membership();
+            tie.userId = 1;
+            tie.membershipId = 99;
+            tie.endDate = today;
+            repo.memberships.add(0, tie);
+            assertEquals(tie, Membership.latestByMember(repo.getAllMemberships()).get(1),
+                    "Higher pass ID wins when dates match");
+            assertEquals(tie, repo.getLatestMembership(1), "Single and batch lookups agree");
+        }
     }
 
     private static void testRenewalDateCalculation() {

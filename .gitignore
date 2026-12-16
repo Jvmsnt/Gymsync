@@ -4,7 +4,12 @@ gymsync.dat
 gymsync.dat.tmp
 gymsync.dat.lock
 .gymsync-*.tmp
-frontend/node_modules/
+node_modules/
+gymsync.db-*
+.env
+.env.local
+.env.*.local
+lib/sqlite-jdbc*.jar
 release/
 build-stage/
 build/

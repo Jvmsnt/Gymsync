@@ -11,7 +11,7 @@ gantt
     axisFormat  %b %d
 
     section 1. Planning & Database Design
-    Requirements & Roadmap (Roadmap For Gymsync) :done, p1, 2026-10-20, 4d
+    Requirements & Roadmap (archive/roadmap.html) :done, p1, 2026-10-20, 4d
     MySQL Schema & Seed Data                     :done, p2, 2026-10-24, 4d
 
     section 2. Core Java & Swing Implementation
@@ -29,10 +29,10 @@ gantt
 
 | Phase | Task | Deliverable | Status |
 | :--- | :--- | :--- | :--- |
-| Planning | Developer Roadmap | `Roadmap For Gymsync` | Done |
+| Planning | Developer Roadmap | [Roadmap](archive/roadmap.html) | Done |
 | Database | MySQL Schema & Seed | `gymsync_database_schema_and_seed.sql` | Done |
-| Backend | Models, Security, Business Rules, DataRepository | `gymsyncapp.java` | Done |
-| Frontend | Java Swing UI & Custom Components | `gymsyncapp.java` | Done |
-| Testing & Fixes | JDBC Connection, MySQL SQL, CSV Export & UI Sync Fixes | `gymsyncapp.java`, `gymsync_database_schema_and_seed.sql` | Done |
+| Backend | Models, Security, Business Rules, DataRepository | [Java sources](../backend/src/) | Done |
+| Frontend | Java Swing UI & Custom Components | `backend/src/gymsyncapp.java` | Done |
+| Testing & Fixes | JDBC Connection, MySQL SQL, CSV Export & UI Sync Fixes | `backend/src/gymsyncapp.java`, `gymsync_database_schema_and_seed.sql` | Done |
 | Documentation | UI Screenshots & Gantt Chart | `Documentation/` | Done |
 | Presentation | Final Case Study PowerPoint (December Defense) | Deferred until December | Pending |

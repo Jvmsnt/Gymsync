@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { needsRenewal } from '@/features/members/renewals'
 import { OverviewBento } from './components/OverviewBento'
 import './index.css'
 
@@ -22,7 +23,7 @@ function fixture(mode) {
   const revenue = worst ? 98_765_432.75 : total * 100
   const rates = { regular: total, student: 0, senior: 0, pwd: 0 }
   return {
-    now: new Date(), members,
+    now: new Date(), members, due: members.filter(needsRenewal),
     checkInStats: { todayMemberCheckIns: visits, activeFloorCount: total },
     walkInStats: { todayCount: visits, todayRevenue: revenue },
     activeReservations: total ? [{ reservationId: 1, memberName: members[0].fullName, stationName: 'Adjustable incline bench', exerciseName: 'Alternating dumbbell chest press', startMinute: 1380, endMinute: 1440, startTime: '11:00 PM' }] : [],

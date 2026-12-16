@@ -242,6 +242,35 @@ public final class GymsyncTest {
         }
     }
 
+    private static gymsyncapp.StationReservation slot(String station, String holder, int start, int end) {
+        var slot = new gymsyncapp.StationReservation();
+        slot.stationName = station;
+        slot.memberName = holder;
+        slot.startMinute = start;
+        slot.endMinute = end;
+        return slot;
+    }
+
+    private static void testStationOccupancy() {
+        try (var repo = new gymsyncapp.DataRepository()) {
+            var exercise = new gymsyncapp.Exercise();
+            exercise.equipment = "Dumbbell";
+            repo.exercises.add(exercise);
+            var slots = List.of(slot("Bench", "Later", 80, 92), slot("Bench", "First", 70, 82),
+                    slot("Press", "Current", 60, 72), slot("Rack", "Finished", 48, 60),
+                    slot("Dumbbell", "A", 55, 67), slot("Dumbbell", "B", 52, 64));
+            var rows = new ApiResponses(repo).buildStationOccupancyList(slots, 60).stream()
+                    .map(row -> GymsyncCodec.parseFlatJson(row.json)).toList();
+            assertEquals(List.of("Occupied", "In Use", "Scheduled", "Open"),
+                    rows.stream().map(row -> row.get("status")).toList(), "Availability and priority at slot boundaries");
+            assertEquals("A +1", rows.get(1).get("currentHolder"), "Shared floor holder count");
+            assertEquals(gymsyncapp.StationReservation.formatMinute(55) + " - " +
+                    gymsyncapp.StationReservation.formatMinute(64), rows.get(1).get("timeWindow"), "Earliest release");
+            assertEquals("Next: First", rows.get(2).get("currentHolder"), "Earliest future slot");
+            assertEquals("2", rows.get(2).get("queuedSlots"), "Upcoming count");
+        }
+    }
+
     private static void testConflictFreeStationReservation() {
         gymsyncapp.DataRepository repo = new gymsyncapp.DataRepository();
         repo.initializeDatabase();
@@ -680,6 +709,7 @@ public final class GymsyncTest {
         runTest("testRuleBasedWorkoutGeneration", GymsyncTest::testRuleBasedWorkoutGeneration);
         runTest("testAtomicRegistrationAndWalkInUpgrade", GymsyncTest::testAtomicRegistrationAndWalkInUpgrade);
         runTest("testNewestFirstSorting", GymsyncTest::testNewestFirstSorting);
+        runTest("testStationOccupancy", GymsyncTest::testStationOccupancy);
         runTest("testConflictFreeStationReservation", GymsyncTest::testConflictFreeStationReservation);
         runTest("testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256", GymsyncTest::testPasswordsUseUniqueSaltedPbkdf2AndUpgradeLegacySha256);
         runTest("testLocalDiskPersistenceAcrossRestarts", GymsyncTest::testLocalDiskPersistenceAcrossRestarts);

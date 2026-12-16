@@ -917,8 +917,7 @@ public final class gymsyncapp extends JFrame {
         public List<Membership> getMembershipsByUser(int userId) {
             return memberships.stream()
                     .filter(m -> m.userId == userId)
-                    .sorted(Membership.BY_END_DATE
-                            .reversed())
+                    .sorted(Membership.BY_END_DATE.reversed())
                     .collect(Collectors.toList());
         }
 
@@ -1895,17 +1894,22 @@ public final class gymsyncapp extends JFrame {
         return p;
     }
 
-    private JButton createPrimaryButton(String text, VectorIcon.Kind iconKind) {
-        JButton b = new JButton(text);
-        if (iconKind != null) {
-            b.setIcon(new VectorIcon(iconKind, 14, Color.WHITE));
-            b.setIconTextGap(7);
+    private JButton actionButton(String text, VectorIcon.Kind icon, Color iconColor, Color foreground, Color background) {
+        JButton button = new JButton(text);
+        if (icon != null) {
+            button.setIcon(new VectorIcon(icon, 14, iconColor));
+            button.setIconTextGap(7);
         }
-        b.setFont(new Font("SansSerif", Font.BOLD, 12));
-        b.setForeground(Color.WHITE);
-        b.setBackground(NEON_EMERALD);
-        b.setFocusPainted(false);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.setFont(new Font("SansSerif", Font.BOLD, 12));
+        button.setForeground(foreground);
+        button.setBackground(background);
+        button.setFocusPainted(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return button;
+    }
+
+    private JButton createPrimaryButton(String text, VectorIcon.Kind iconKind) {
+        JButton b = actionButton(text, iconKind, Color.WHITE, Color.WHITE, NEON_EMERALD);
         b.putClientProperty("FlatLaf.style",
                 "background: " + hex(NEON_EMERALD) + "; foreground: #ffffff; " +
                 "hoverBackground: " + hex(NEON_EMERALD.darker()) + "; " +
@@ -1915,40 +1919,21 @@ public final class gymsyncapp extends JFrame {
     }
 
     private JButton createSecondaryButton(String text, VectorIcon.Kind iconKind, Color iconColor) {
-        JButton b = new JButton(text);
-        if (iconKind != null) {
-            b.setIcon(new VectorIcon(iconKind, 14, iconColor != null ? iconColor : TEXT_SECONDARY));
-            b.setIconTextGap(7);
-        }
-        b.setFont(new Font("SansSerif", Font.BOLD, 12));
-        b.setForeground(TEXT_PRIMARY);
-        b.setBackground(CARD_SURFACE);
-        b.setFocusPainted(false);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.putClientProperty("FlatLaf.style",
-                "background: " + hex(CARD_SURFACE) + "; foreground: " + hex(TEXT_PRIMARY) + "; " +
-                "hoverBackground: " + hex(CARD_HIGHLIGHT) + "; " +
-                "borderColor: " + hex(BORDER_SUBTLE) + "; borderWidth: 1; arc: 8; margin: 7,12,7,12");
-        return b;
+        return outlinedButton(text, iconKind, iconColor != null ? iconColor : TEXT_SECONDARY, TEXT_PRIMARY, CARD_HIGHLIGHT);
     }
 
     private JButton createDangerButton(String text, VectorIcon.Kind iconKind) {
-        JButton b = new JButton(text);
-        if (iconKind != null) {
-            b.setIcon(new VectorIcon(iconKind, 14, CORAL_RED));
-            b.setIconTextGap(7);
-        }
-        b.setFont(new Font("SansSerif", Font.BOLD, 12));
-        b.setForeground(CORAL_RED);
-        b.setBackground(CARD_SURFACE);
-        b.setFocusPainted(false);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        Color tintHover = darkMode ? new Color(60, 24, 30) : new Color(255, 241, 242);
-        b.putClientProperty("FlatLaf.style",
-                "background: " + hex(CARD_SURFACE) + "; foreground: " + hex(CORAL_RED) + "; " +
-                "hoverBackground: " + hex(tintHover) + "; " +
+        Color hover = darkMode ? new Color(60, 24, 30) : new Color(255, 241, 242);
+        return outlinedButton(text, iconKind, CORAL_RED, CORAL_RED, hover);
+    }
+
+    private JButton outlinedButton(String text, VectorIcon.Kind icon, Color iconColor, Color foreground, Color hover) {
+        JButton button = actionButton(text, icon, iconColor, foreground, CARD_SURFACE);
+        button.putClientProperty("FlatLaf.style",
+                "background: " + hex(CARD_SURFACE) + "; foreground: " + hex(foreground) + "; " +
+                "hoverBackground: " + hex(hover) + "; " +
                 "borderColor: " + hex(BORDER_SUBTLE) + "; borderWidth: 1; arc: 8; margin: 7,12,7,12");
-        return b;
+        return button;
     }
 
     private JToggleButton createFilterPill(String text, boolean selected) {
@@ -4144,7 +4129,7 @@ public final class gymsyncapp extends JFrame {
             int row = table.getSelectedRow();
             if (row < 0) return;
             int id = (int) model.getValueAt(table.convertRowIndexToModel(row), 0);
-            Exercise selected = repo.getAllExercises().stream().filter(x -> x.exerciseId == id).findFirst().orElse(null);
+            Exercise selected = repo.getExerciseById(id);
             visualCard.setExercise(selected);
         });
 
@@ -4173,7 +4158,7 @@ public final class gymsyncapp extends JFrame {
                     return;
                 }
                 int id = (int) model.getValueAt(table.convertRowIndexToModel(row), 0);
-                target = repo.getAllExercises().stream().filter(x -> x.exerciseId == id).findFirst().orElse(null);
+                target = repo.getExerciseById(id);
             }
             JTextField tfName = createStyledTextField(target != null ? target.name : "");
             JComboBox<String> cbGroup = createStyledComboBox(new String[]{"Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Full Body"});

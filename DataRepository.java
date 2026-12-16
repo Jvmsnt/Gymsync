@@ -44,6 +44,7 @@ public class DataRepository implements AutoCloseable {
     private FileChannel storeLock;
     private final boolean demo;
     private boolean storageFailed;
+    private boolean setupRequired;
 
     public DataRepository() {
         this(getConfig("gymsync.store.file", "GYMSYNC_STORE_FILE", ""),
@@ -109,6 +110,16 @@ public class DataRepository implements AutoCloseable {
     }
 
     void initializeDatabase(Supplier<String> initialPassword) {
+        openForSetup();
+        try {
+            if (setupRequired) completeSetup(initialPassword.get());
+        } catch (RuntimeException failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    void openForSetup() {
         if (demo) {
             GymsyncDemoSeeds.seedDefaults(this);
             return;
@@ -124,40 +135,7 @@ public class DataRepository implements AutoCloseable {
                     jdbcAvailable = true;
                 }
             }
-            if (users.isEmpty()) {
-                User admin = new User();
-                admin.username = "admin";
-                admin.role = "Admin";
-                admin.firstName = "Gym";
-                admin.lastName = "Administrator";
-                admin.contactNo = "";
-                String password = initialPassword.get();
-                validateSetupPassword(password);
-                boolean needsLibrary = exercises.isEmpty();
-                if (needsLibrary) GymsyncDemoSeeds.seedExercises(this);
-                if (jdbcAvailable) {
-                    admin.userId = nextUserId++;
-                    admin.dateRegistered = LocalDate.now();
-                    admin.passwordHash = SecurityUtil.hashPassword(password);
-                    users.add(admin);
-                    try (Connection conn = openConnection()) {
-                        GymsyncJdbcSchema.initializeRoster(conn, admin, needsLibrary ? exercises : List.of());
-                        GymsyncJdbcSchema.loadFromJdbc(conn, this);
-                    }
-                } else {
-                    saveUser(admin, password);
-                }
-            } else {
-                // Replace the original demo administrator password on first upgrade.
-                for (User user : users) {
-                    if ("Admin".equalsIgnoreCase(user.role) && "admin".equalsIgnoreCase(user.username)
-                            && SecurityUtil.verifyPassword("admin123", user.passwordHash)) {
-                        String password = initialPassword.get();
-                        validateSetupPassword(password);
-                        saveUser(user.draft(), password);
-                    }
-                }
-            }
+            setupRequired = users.isEmpty() || legacyAdmin() != null;
         } catch (IOException | SQLException failure) {
             close();
             throw new IllegalStateException("Could not open GymSync storage. Check the selected store and restore a backup if needed.", failure);
@@ -165,6 +143,79 @@ public class DataRepository implements AutoCloseable {
             close();
             throw failure;
         }
+    }
+
+    boolean needsSetup() {
+        return setupRequired;
+    }
+
+    private User legacyAdmin() {
+        for (User user : users) {
+            if ("Admin".equalsIgnoreCase(user.role) && "admin".equalsIgnoreCase(user.username)
+                    && SecurityUtil.verifyPassword("admin123", user.passwordHash)) return user;
+        }
+        return null;
+    }
+
+    synchronized User completeSetup(String password) {
+        if (!setupRequired) throw new ConcurrentModificationException("Setup is already complete. Sign in instead.");
+        validateSetupPassword(password);
+        User admin;
+        try {
+            if (users.isEmpty()) {
+                admin = createAdministrator(password);
+            } else {
+                User legacy = legacyAdmin();
+                if (legacy == null) throw new IllegalStateException("Restart GymSync to reload the administrator.");
+                if (jdbcAvailable) {
+                    String hash = SecurityUtil.hashPassword(password);
+                    try (Connection conn = openConnection();
+                         PreparedStatement update = conn.prepareStatement(
+                                 "UPDATE User SET password_hash=? WHERE user_id=? AND password_hash=?")) {
+                        update.setString(1, hash);
+                        update.setInt(2, legacy.userId);
+                        update.setString(3, legacy.passwordHash);
+                        if (update.executeUpdate() != 1) throw new ConcurrentModificationException("Account changed. Restart GymSync.");
+                    }
+                    legacy.passwordHash = hash;
+                    admin = legacy;
+                } else {
+                    admin = saveUser(legacy.draft(), password);
+                }
+            }
+        } catch (SQLException failure) {
+            throw jdbcWriteError("admin setup", failure);
+        }
+        setupRequired = false;
+        return admin;
+    }
+
+    private User createAdministrator(String password) throws SQLException {
+        User admin = new User();
+        admin.username = "admin";
+        admin.role = "Admin";
+        admin.firstName = "Gym";
+        admin.lastName = "Administrator";
+        admin.contactNo = "";
+        boolean needsLibrary = exercises.isEmpty();
+        if (needsLibrary) GymsyncDemoSeeds.seedExercises(this);
+        if (!jdbcAvailable) return saveUser(admin, password);
+
+        admin.userId = nextUserId;
+        admin.dateRegistered = LocalDate.now();
+        admin.passwordHash = SecurityUtil.hashPassword(password);
+        try (Connection conn = openConnection()) {
+            GymsyncJdbcSchema.initializeRoster(conn, admin, needsLibrary ? exercises : List.of());
+        } catch (SQLException failure) {
+            if (needsLibrary) {
+                exercises.clear();
+                nextExerciseId = 1;
+            }
+            throw failure;
+        }
+        users.add(admin);
+        nextUserId++;
+        return admin;
     }
 
     private static void validateSetupPassword(String password) {
@@ -177,10 +228,6 @@ public class DataRepository implements AutoCloseable {
         String configured = System.getenv("GYMSYNC_INITIAL_ADMIN_PASSWORD");
         if (configured != null) return configured;
         String prompt = "Set a new password for admin (at least 12 characters)";
-        if (System.console() != null) {
-            char[] password = System.console().readPassword("%s: ", prompt);
-            return password == null ? null : new String(password);
-        }
         if (GraphicsEnvironment.isHeadless() || Boolean.getBoolean("gymsync.headless")) {
             throw new IllegalStateException("Set GYMSYNC_INITIAL_ADMIN_PASSWORD for initial setup.");
         }

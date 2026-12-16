@@ -22,7 +22,12 @@ public final class SQLiteRegression {
             try (var repo = new DataRepository("", url);
                  var conn = DriverManager.getConnection(url);
                  var sql = conn.createStatement()) {
-                repo.initializeDatabase(() -> "FixtureOnly123!");
+                repo.openForSetup();
+                sql.execute("CREATE TRIGGER reject_seed BEFORE INSERT ON Exercise BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END");
+                expectRollback(() -> repo.completeSetup("FixtureOnly123!"));
+                assert repo.needsSetup() && repo.users.isEmpty() && repo.exercises.isEmpty();
+                sql.execute("DROP TRIGGER reject_seed");
+                repo.completeSetup("FixtureOnly123!");
                 var member = new User();
                 member.username = "fixture";
                 member.role = "Member";
@@ -70,6 +75,21 @@ public final class SQLiteRegression {
                 assert repo.getAllWorkoutPlans().size() == 1;
                 assert repo.getMemberCheckIns().size() == 1;
                 assert !repo.getMemberCheckIns().get(0).reservations.isEmpty();
+            }
+            try (var conn = DriverManager.getConnection(url);
+                 var update = conn.prepareStatement("UPDATE User SET password_hash=? WHERE username='admin'")) {
+                update.setString(1, SecurityUtil.sha256("admin123"));
+                update.executeUpdate();
+            }
+            try (var repo = new DataRepository("", url)) {
+                repo.openForSetup();
+                assert repo.needsSetup();
+                repo.completeSetup("UpgradedFixture123!");
+            }
+            try (var repo = new DataRepository("", url)) {
+                repo.openForSetup();
+                assert !repo.needsSetup() && repo.authenticate("admin", "UpgradedFixture123!") != null;
+                assert repo.getMembers().size() == 1 && repo.getMemberCheckIns().size() == 1;
             }
             System.out.println("SQLite rollback, retry and restart passed");
         } finally {

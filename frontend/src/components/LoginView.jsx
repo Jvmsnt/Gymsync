@@ -11,6 +11,7 @@ import { BorderBeam } from '@/components/ui/border-beam'
 import { StudioSwitch } from '@/components/BaseControls'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
+import { AdminSetup } from '@/components/AdminSetup'
 import { BrandMark } from '@/components/BrandMark'
 
 export function LoginView({ dark, health, onToggleDark, onSuccess }) {
@@ -174,68 +175,74 @@ export function LoginView({ dark, health, onToggleDark, onSuccess }) {
           transition={{ duration: 0.25 }}
           className="mx-auto w-full max-w-sm space-y-6"
         >
-          <div>
-            <h2 className="font-display text-2xl font-bold tracking-tight">Operator Sign In</h2>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              Authenticate with your Admin or Front Desk Staff credentials to open the operations console.
-            </p>
-          </div>
-
-          <form
-            className="space-y-4"
-            autoComplete="off"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void submitLogin(username.trim(), password)
-            }}
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="login-user" className="text-xs text-muted-foreground">
-                Username
-              </Label>
-              <Input
-                id="login-user"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin or staff"
-                autoComplete="off"
-                spellCheck={false}
-                className="h-11 bg-surface-2 border-input"
-                autoFocus
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="login-pass" className="text-xs text-muted-foreground">
-                Password
-              </Label>
-              <div className="relative">
-                <Input
-                  id="login-pass"
-                  type="text"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  style={!showPass ? { WebkitTextSecurity: 'disc' } : undefined}
-                  className="h-11 pr-10 bg-surface-2 border-input"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass(!showPass)}
-                  className="absolute right-3 top-3 text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+          {health.setupRequired ? (
+            <AdminSetup onSuccess={onSuccess} />
+          ) : (
+            <>
+              <div>
+                <h2 className="font-display text-2xl font-bold tracking-tight">Operator Sign In</h2>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  Authenticate with your Admin or Front Desk Staff credentials to open the operations console.
+                </p>
               </div>
-            </div>
 
-            <Button type="submit" size="lg" className="w-full h-11 font-semibold cursor-pointer active:scale-[0.98]" disabled={loading}>
-              <ArrowUpRight className="h-4 w-4" />
-              {loading ? 'Authenticating...' : 'Open Desk Console'}
-            </Button>
-          </form>
+              <form
+                className="space-y-4"
+                autoComplete="off"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void submitLogin(username.trim(), password)
+                }}
+              >
+                <div className="space-y-1.5">
+                  <Label htmlFor="login-user" className="text-xs text-muted-foreground">
+                    Username
+                  </Label>
+                  <Input
+                    id="login-user"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="admin or staff"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="h-11 bg-surface-2 border-input"
+                    autoFocus
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="login-pass" className="text-xs text-muted-foreground">
+                    Password
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="login-pass"
+                      type="text"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      style={!showPass ? { WebkitTextSecurity: 'disc' } : undefined}
+                      className="h-11 pr-10 bg-surface-2 border-input"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass(!showPass)}
+                      className="absolute right-3 top-3 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <Button type="submit" size="lg" className="w-full h-11 font-semibold cursor-pointer active:scale-[0.98]" disabled={loading}>
+                  <ArrowUpRight className="h-4 w-4" />
+                  {loading ? 'Authenticating...' : 'Open Desk Console'}
+                </Button>
+              </form>
+            </>
+          )}
 
           {health.demo && (
             <>
@@ -278,7 +285,7 @@ export function LoginView({ dark, health, onToggleDark, onSuccess }) {
 
         <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <Shield className="h-3.5 w-3.5" />
-          <span>Member accounts are roster-only and blocked from operator sign-in.</span>
+          <span>{health.setupRequired ? 'Only administrators should know this password.' : 'Member accounts are roster-only and blocked from operator sign-in.'}</span>
         </div>
       </div>
     </div>

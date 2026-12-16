@@ -120,6 +120,7 @@ public final class gymsyncapp extends JFrame {
         public String fitnessGoal = "Bulk"; // "Bulk", "Cutting", "General Fitness"
         public LocalDate dateRegistered;
 
+        //name
         public String getFullName() {
             return firstName + " " + lastName;
         }

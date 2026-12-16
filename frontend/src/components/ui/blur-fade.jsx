@@ -55,7 +55,7 @@ export function BlurFade({
           delay: 0.04 + delay,
           duration,
           ease: "easeOut",
-          ...(shouldTransitionFilter ? { filter: { duration } } : {}),
+          ...(shouldTransitionFilter ? { filter: { duration } } : null),
         }}
         className={className}
         {...props}

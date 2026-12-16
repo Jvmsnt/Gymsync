@@ -11,7 +11,6 @@ export default defineConfig({
     'eqeqeq': 'off',
     'import/no-namespace': 'off',
     'no-unused-vars': 'off',
-    'quality/no-conditional-empty-object-spread': 'off',
     'react-hooks/exhaustive-deps': 'off',
     'react/button-has-type': 'off',
     'react/purity': 'off',

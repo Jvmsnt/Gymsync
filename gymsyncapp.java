@@ -88,7 +88,7 @@ public final class gymsyncapp extends JFrame {
             if (error instanceof UncheckedIOException) System.exit(1);
         });
 
-        
+        //window behavior, dimensions, screen placement, and base background color
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1280, 820);
         setMinimumSize(new Dimension(1080, 720));

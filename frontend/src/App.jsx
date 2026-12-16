@@ -333,7 +333,7 @@ export default function App() {
                             <Icon className={cn('h-4 w-4 shrink-0', active && 'text-volt')} />
                             <span>{item.label}</span>
                           </span>
-                          {item.badge != null && (
+                          {item.badge !== null && item.badge !== undefined && (
                             <span
                               className={cn(
                                 'relative z-10 rounded-md px-2 py-0.5 font-mono text-xs tabular-nums',

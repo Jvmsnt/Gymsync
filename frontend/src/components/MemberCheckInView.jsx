@@ -27,7 +27,7 @@ async function postCheckInApi(path, body) {
     body: JSON.stringify(body || {}),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+  if (!res.ok) {throw new Error(data.error || `Request failed (${res.status})`)}
   return data
 }
 
@@ -87,7 +87,7 @@ export function MemberCheckInView({
   const currentCheckIn = useMemo(() => {
     if (selectedCheckInId) {
       const hit = (checkIns || []).find((c) => c.checkinId === selectedCheckInId)
-      if (hit) return hit
+      if (hit) {return hit}
     }
     return todaysActive[0] || (checkIns || [])[0] || null
   }, [checkIns, selectedCheckInId, todaysActive])
@@ -128,7 +128,7 @@ export function MemberCheckInView({
 
   const handleSearchSubmit = (e) => {
     e.preventDefault()
-    if (!query.trim()) return toast.error('Enter a Pass #ID, @username, or member name.')
+    if (!query.trim()) {return toast.error('Enter a Pass #ID, @username, or member name.')}
     triggerCheckIn({ query: query.trim() }, query.trim())
   }
 

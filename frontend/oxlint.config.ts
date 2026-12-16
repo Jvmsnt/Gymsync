@@ -8,7 +8,6 @@ export default defineConfig({
   rules: {
     'typescript/no-floating-promises': 'off',
     'typescript/use-unknown-in-catch-callback-variable': 'off',
-    'curly': 'off',
     'eqeqeq': 'off',
     'import/no-namespace': 'off',
     'no-unused-vars': 'off',

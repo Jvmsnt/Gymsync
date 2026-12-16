@@ -79,7 +79,7 @@ async function api(path, options = {}) {
     ...options,
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+  if (!res.ok) {throw new Error(data.error || `Request failed (${res.status})`)}
   return data
 }
 
@@ -125,7 +125,7 @@ export default function App() {
     api('/api/health').then(setHealth).catch(() => {})
     api('/api/me')
       .then((res) => {
-        if (res?.user) setUser(res.user)
+        if (res?.user) {setUser(res.user)}
       })
       .catch(() => {})
       .finally(() => setAuthChecked(true))
@@ -165,7 +165,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (user) loadWorkspaceData()
+    if (user) {loadWorkspaceData()}
   }, [user])
 
   const renewMember = async (m) => {
@@ -974,10 +974,10 @@ function DirectoryView({ members, onSelectMember, onNewMember }) {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return members.filter((m) => {
-      if (filter === 'active' && m.status !== 'Active') return false
-      if (filter === 'expired' && m.status === 'Active') return false
-      if (filter === 'expiring' && !(m.status === 'Active' && m.daysRemaining >= 0 && m.daysRemaining <= 7)) return false
-      if (!q) return true
+      if (filter === 'active' && m.status !== 'Active') {return false}
+      if (filter === 'expired' && m.status === 'Active') {return false}
+      if (filter === 'expiring' && !(m.status === 'Active' && m.daysRemaining >= 0 && m.daysRemaining <= 7)) {return false}
+      if (!q) {return true}
       return (
         m.fullName.toLowerCase().includes(q) ||
         m.username.toLowerCase().includes(q) ||
@@ -1371,15 +1371,15 @@ function WorkoutCoachView({ members }) {
   useEffect(() => {
     if (!memberId && members.length) {
       setMemberId(String(members[0].userId))
-      if (members[0].fitnessLevel) setLevel(members[0].fitnessLevel)
-      if (members[0].fitnessGoal) setGoal(members[0].fitnessGoal)
+      if (members[0].fitnessLevel) {setLevel(members[0].fitnessLevel)}
+      if (members[0].fitnessGoal) {setGoal(members[0].fitnessGoal)}
     }
   }, [members])
 
   const selectedMember = members.find((m) => String(m.userId) === String(memberId)) || null
 
   const loadPlans = async (uid) => {
-    if (!uid) return
+    if (!uid) {return}
     try {
       const res = await api(`/api/workout-plans?userId=${uid}`)
       const list = res.plans || []
@@ -1398,7 +1398,7 @@ function WorkoutCoachView({ members }) {
   const activePlan = plans.find((p) => String(p.workoutPlanId) === String(planId)) || plans[0] || null
 
   const generate = async () => {
-    if (!memberId) return toast.error('Select a member first.')
+    if (!memberId) {return toast.error('Select a member first.')}
     setGenerating(true)
     try {
       const res = await api('/api/workout-plans/generate', {
@@ -1423,7 +1423,7 @@ function WorkoutCoachView({ members }) {
   }
 
   const deletePlan = async () => {
-    if (!activePlan) return
+    if (!activePlan) {return}
     try {
       await api(`/api/workout-plans/${activePlan.workoutPlanId}`, { method: 'DELETE' })
       toast.success(`Removed Plan #${activePlan.workoutPlanId}`)
@@ -1445,8 +1445,8 @@ function WorkoutCoachView({ members }) {
               onValueChange={(uid) => {
                 setMemberId(uid)
                 const next = members.find((m) => String(m.userId) === String(uid))
-                if (next?.fitnessLevel) setLevel(next.fitnessLevel)
-                if (next?.fitnessGoal) setGoal(next.fitnessGoal)
+                if (next?.fitnessLevel) {setLevel(next.fitnessLevel)}
+                if (next?.fitnessGoal) {setGoal(next.fitnessGoal)}
               }}
             >
               <SelectTrigger className="w-full bg-surface-2 border-input"><SelectValue placeholder="Choose member" /></SelectTrigger>
@@ -1650,7 +1650,7 @@ function WorkoutCoachView({ members }) {
         onSaved={async (created) => {
           setCustomOpen(false)
           await loadPlans(memberId)
-          if (created?.workoutPlanId) setPlanId(String(created.workoutPlanId))
+          if (created?.workoutPlanId) {setPlanId(String(created.workoutPlanId))}
         }}
       />
 
@@ -1677,7 +1677,7 @@ function CustomPlanModal({ open, member, exercises, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {return}
     setGoal('')
     setDayOfWeek('Monday')
     setExerciseId(exercises[0] ? String(exercises[0].exerciseId) : '')
@@ -1688,7 +1688,7 @@ function CustomPlanModal({ open, member, exercises, onClose, onSaved }) {
 
   const addDraftExercise = () => {
     const matched = exercises.find((e) => String(e.exerciseId) === String(exerciseId))
-    if (!matched) return toast.error('Select an exercise to add.')
+    if (!matched) {return toast.error('Select an exercise to add.')}
     const parsedSets = Number.parseInt(sets, 10)
     if (!Number.isInteger(parsedSets) || parsedSets < 1 || parsedSets > 20) {
       return toast.error('Sets must be a number between 1 and 20.')
@@ -1717,10 +1717,10 @@ function CustomPlanModal({ open, member, exercises, onClose, onSaved }) {
 
   const submit = async (e) => {
     e.preventDefault()
-    if (!member?.userId) return toast.error('No member selected.')
+    if (!member?.userId) {return toast.error('No member selected.')}
     const cleanGoal = goal.trim()
-    if (!cleanGoal) return toast.error('Enter a routine title.')
-    if (items.length === 0) return toast.error('Add at least one exercise to the routine.')
+    if (!cleanGoal) {return toast.error('Enter a routine title.')}
+    if (items.length === 0) {return toast.error('Add at least one exercise to the routine.')}
 
     setSaving(true)
     try {
@@ -1897,7 +1897,7 @@ function ExerciseLibraryView() {
     try {
       const data = await api('/api/exercises')
       setExercises(data.exercises || [])
-      if (!selectedId && data.exercises?.length) setSelectedId(data.exercises[0].exerciseId)
+      if (!selectedId && data.exercises?.length) {setSelectedId(data.exercises[0].exerciseId)}
     } catch (e) {
       toast.error(e.message)
     }
@@ -1909,8 +1909,8 @@ function ExerciseLibraryView() {
 
   const filtered = exercises.filter((ex) => {
     const isMach = ex.isMachine ?? (ex.equipment || '').toLowerCase().includes('machine')
-    if (isMach && !showMachines) return false
-    if (!isMach && !showFree) return false
+    if (isMach && !showMachines) {return false}
+    if (!isMach && !showFree) {return false}
     return true
   })
 
@@ -2275,7 +2275,7 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
   }
 
   const remove = async (u) => {
-    if (u.userId === currentUser.userId) return toast.error('Cannot delete your own active Admin session.')
+    if (u.userId === currentUser.userId) {return toast.error('Cannot delete your own active Admin session.')}
     try {
       await api(`/api/staff/${u.userId}`, { method: 'DELETE' })
       toast.success(`Deleted @${u.username}`)
@@ -2384,7 +2384,7 @@ function StaffAccountsView({ currentUser, onCurrentUserUpdated }) {
         open={open}
         onOpenChange={(next) => {
           setOpen(next)
-          if (!next) setEditingUser(null)
+          if (!next) {setEditingUser(null)}
         }}
       >
         <DialogContent className="bg-card border-input">

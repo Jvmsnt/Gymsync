@@ -32,7 +32,7 @@ async function postJson(path, body) {
     body: JSON.stringify(body || {}),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+  if (!res.ok) {throw new Error(data.error || `Request failed (${res.status})`)}
   return data
 }
 
@@ -56,9 +56,9 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return (walkIns || []).filter((w) => {
-      if (filter === 'today' && w.visitDate !== todayIso) return false
-      if (filter === 'inside' && !w.checkedIn) return false
-      if (!q) return true
+      if (filter === 'today' && w.visitDate !== todayIso) {return false}
+      if (filter === 'inside' && !w.checkedIn) {return false}
+      if (!q) {return true}
       return (
         (w.fullName || '').toLowerCase().includes(q) ||
         (w.contactNo || '').toLowerCase().includes(q) ||
@@ -119,7 +119,7 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
     try {
       const res = await fetch(`/api/walkins/${w.walkinId}`, { method: 'DELETE' })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+      if (!res.ok) {throw new Error(data.error || `Request failed (${res.status})`)}
       toast.success(`Removed walk-in #${w.walkinId}`)
       await onRefresh()
     } catch (err) {
@@ -203,7 +203,7 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
                   type="button"
                   onClick={() => {
                     setRateType(rate.id)
-                    if (!rate.needsId) setDiscountIdNo('')
+                    if (!rate.needsId) {setDiscountIdNo('')}
                   }}
                   className={cn(
                     'rounded-lg border px-4 py-2 text-sm font-semibold transition-colors cursor-pointer',

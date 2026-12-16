@@ -8,8 +8,8 @@ function computeMuscleHighlights(exercise) {
   const sec = `${exercise.secondaryMuscles || ''}`.toLowerCase()
 
   const hit = (keywords) => {
-    if (keywords.some((k) => prim.includes(k))) return 'primary'
-    if (keywords.some((k) => sec.includes(k))) return 'secondary'
+    if (keywords.some((k) => prim.includes(k))) {return 'primary'}
+    if (keywords.some((k) => sec.includes(k))) {return 'secondary'}
     return 'none'
   }
 

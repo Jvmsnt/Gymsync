@@ -8,7 +8,7 @@ A member checks in by username and gets a workout schedule.
 
 ## How to get to it (user POV)
 
-Navigate to Member Check-In in the sidebar.
+Navigate to Check-in in the sidebar.
 
 ## Driving it with Playwright
 

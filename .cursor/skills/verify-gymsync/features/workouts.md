@@ -8,7 +8,7 @@ An arriving member sees exercises and the stations to use for the selected split
 
 ## How to get to it (user POV)
 
-On Member Check-In, view the schedule after reserving stations.
+On Check-in, view the schedule after reserving stations.
 
 ## Driving it with Playwright
 

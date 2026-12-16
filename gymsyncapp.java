@@ -154,6 +154,7 @@ public final class gymsyncapp extends JFrame {
             return ChronoUnit.DAYS.between(referenceDate, endDate);
         }
     }
+    //Exercises tab
     public static class Exercise {
         public int exerciseId;
         public String name;

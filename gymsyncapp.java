@@ -1976,7 +1976,14 @@ public final class gymsyncapp extends JFrame {
         return sp;
     }
 
-    private void styleModernTable(JTable table) {
+    private static DefaultTableModel readOnlyModel(String... columns) {
+        return new DefaultTableModel(columns, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+        };
+    }
+
+    private JTable styledTable(DefaultTableModel model) {
+        JTable table = new JTable(model);
         table.setRowHeight(40);
         table.setFont(new Font("SansSerif", Font.PLAIN, 13));
         table.setForeground(TEXT_PRIMARY);
@@ -2027,6 +2034,7 @@ public final class gymsyncapp extends JFrame {
         };
         table.setDefaultRenderer(Object.class, rowRenderer);
         table.setDefaultRenderer(Integer.class, rowRenderer);
+        return table;
     }
 
     private JPanel createKpiStatCard(String label, String value, String subtext, Color accent, VectorIcon.Kind iconKind) {
@@ -3327,12 +3335,8 @@ public final class gymsyncapp extends JFrame {
         northWrap.add(toolbar, BorderLayout.SOUTH);
 
         // Table + Inspector Split
-        String[] cols = {"ID", "Username", "Member Name", "Contact No.", "Level", "End Date", "Balance", "Status"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("ID", "Username", "Member Name", "Contact No.", "Level", "End Date", "Balance", "Status");
+        JTable table = styledTable(model);
         table.getColumnModel().getColumn(7).setCellRenderer(new StatusBadgeRenderer());
         int[] colWidths = {44, 100, 145, 112, 108, 96, 102, 92};
         for (int c = 0; c < colWidths.length; c++) {
@@ -3600,12 +3604,8 @@ public final class gymsyncapp extends JFrame {
         northWrap.add(kpiStrip, BorderLayout.NORTH);
         northWrap.add(topBars, BorderLayout.SOUTH);
 
-        String[] cols = {"ID", "Guest Name", "Contact", "Date", "Time In", "Time Out", "Fee (PHP)", "Status", "Notes"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("ID", "Guest Name", "Contact", "Date", "Time In", "Time Out", "Fee (PHP)", "Status", "Notes");
+        JTable table = styledTable(model);
         table.getColumnModel().getColumn(7).setCellRenderer(new StatusBadgeRenderer());
         int[] widths = {44, 150, 115, 92, 82, 82, 84, 96, 175};
         for (int c = 0; c < widths.length; c++) {
@@ -3921,12 +3921,8 @@ public final class gymsyncapp extends JFrame {
         info.setFont(new Font("SansSerif", Font.BOLD, 14));
         info.setForeground(TEXT_PRIMARY);
 
-        String[] cols = {"ID", "Member Name", "Contact No.", "Emergency Contact", "End Date", "Alert Status", "Timeline"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("ID", "Member Name", "Contact No.", "Emergency Contact", "End Date", "Alert Status", "Timeline");
+        JTable table = styledTable(model);
         table.getColumnModel().getColumn(5).setCellRenderer(new StatusBadgeRenderer());
 
         Runnable loadAlerts = () -> {
@@ -3975,12 +3971,8 @@ public final class gymsyncapp extends JFrame {
         panel.setBackground(BG_OBSIDIAN);
         panel.setBorder(new EmptyBorder(16, 20, 16, 20));
 
-        String[] cols = {"User ID", "Username", "Role", "First Name", "Last Name", "Contact No.", "Date Registered"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("User ID", "Username", "Role", "First Name", "Last Name", "Contact No.", "Date Registered");
+        JTable table = styledTable(model);
 
         Runnable refresh = () -> {
             model.setRowCount(0);
@@ -4087,12 +4079,8 @@ public final class gymsyncapp extends JFrame {
         panel.setBackground(BG_OBSIDIAN);
         panel.setBorder(new EmptyBorder(16, 20, 16, 20));
 
-        String[] cols = {"ID", "Workout Name", "Target Muscle", "Level", "Equipment", "Form Cues"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable table = new JTable(model);
-        styleModernTable(table);
+        DefaultTableModel model = readOnlyModel("ID", "Workout Name", "Target Muscle", "Level", "Equipment", "Form Cues");
+        JTable table = styledTable(model);
         table.getColumnModel().getColumn(4).setCellRenderer(new MachineBadgeRenderer());
 
         WorkoutVisualCard visualCard = new WorkoutVisualCard();
@@ -4276,8 +4264,8 @@ public final class gymsyncapp extends JFrame {
         return panel;
     }
 
-    private JPanel wrapReportTable(String title, JTable table) {
-        styleModernTable(table);
+    private JPanel wrapReportTable(String title, DefaultTableModel model) {
+        JTable table = styledTable(model);
         JPanel box = createCardPanel(new BorderLayout(0, 10));
         box.setBorder(new EmptyBorder(14, 14, 14, 14));
         JLabel lbl = new JLabel(title);
@@ -4303,28 +4291,22 @@ public final class gymsyncapp extends JFrame {
             tablesGrid.removeAll();
 
             var report = MembershipReport.from(repo, LocalDate.now());
-            DefaultTableModel expSoonModel = new DefaultTableModel(new String[]{"Member", "End Date", "Remaining"}, 0) {
-                @Override public boolean isCellEditable(int r, int c) { return false; }
-            };
+            DefaultTableModel expSoonModel = readOnlyModel("Member", "End Date", "Remaining");
 
             for (var row : report.expiring()) {
                 expSoonModel.addRow(new Object[]{row.name(), row.endDate(), row.days() + " days"});
             }
 
-            DefaultTableModel r1Model = new DefaultTableModel(new String[]{"Pass Status", "Members", "Share"}, 0) {
-                @Override public boolean isCellEditable(int r, int c) { return false; }
-            };
-            r1Model.addRow(new Object[]{"Active Passes", report.active(),
+            DefaultTableModel summaryModel = readOnlyModel("Pass Status", "Members", "Share");
+            summaryModel.addRow(new Object[]{"Active Passes", report.active(),
                     report.share(report.active())});
-            r1Model.addRow(new Object[]{"Expired Passes", report.expired(),
+            summaryModel.addRow(new Object[]{"Expired Passes", report.expired(),
                     report.share(report.expired())});
-            r1Model.addRow(new Object[]{"Total Registered", report.total(), "100.0%"});
+            summaryModel.addRow(new Object[]{"Total Registered", report.total(), "100.0%"});
 
-            DefaultTableModel r3Model = new DefaultTableModel(new String[]{"Month (YYYY-MM)", "Renewals"}, 0) {
-                @Override public boolean isCellEditable(int r, int c) { return false; }
-            };
+            DefaultTableModel renewalsModel = readOnlyModel("Month (YYYY-MM)", "Renewals");
             for (var entry : report.months().entrySet()) {
-                r3Model.addRow(new Object[]{entry.getKey().toString(), entry.getValue().count()});
+                renewalsModel.addRow(new Object[]{entry.getKey().toString(), entry.getValue().count()});
             }
 
             kpiRow.add(createKpiStatCard("TOTAL MEMBERS", String.valueOf(report.total()), "Registered Athletes", TEXT_MUTED, VectorIcon.Kind.USERS));
@@ -4332,9 +4314,9 @@ public final class gymsyncapp extends JFrame {
             kpiRow.add(createKpiStatCard("EXPIRED PASSES", String.valueOf(report.expired()), "Needs Renewal", CORAL_RED, VectorIcon.Kind.REFRESH));
             kpiRow.add(createKpiStatCard("EXPIRING <= 7 DAYS", String.valueOf(report.expiring().size()), "Upcoming Renewals", AMBER_GOLD, VectorIcon.Kind.BELL));
 
-            tablesGrid.add(wrapReportTable("1. Active vs. Expired Summary", new JTable(r1Model)));
-            tablesGrid.add(wrapReportTable("2. Expiring Within 7 Days", new JTable(expSoonModel)));
-            tablesGrid.add(wrapReportTable("3. Monthly Renewals Log", new JTable(r3Model)));
+            tablesGrid.add(wrapReportTable("1. Active vs. Expired Summary", summaryModel));
+            tablesGrid.add(wrapReportTable("2. Expiring Within 7 Days", expSoonModel));
+            tablesGrid.add(wrapReportTable("3. Monthly Renewals Log", renewalsModel));
 
             panel.revalidate();
             panel.repaint();
@@ -4445,12 +4427,8 @@ public final class gymsyncapp extends JFrame {
         planHeaderBar.add(planHeaderLbl, BorderLayout.NORTH);
         planHeaderBar.add(planSelectorBar, BorderLayout.SOUTH);
 
-        String[] cols = {"Day", "Workout Name", "Target Muscle", "Equipment", "Sets", "Reps"};
-        DefaultTableModel exModel = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable exTable = new JTable(exModel);
-        styleModernTable(exTable);
+        DefaultTableModel exModel = readOnlyModel("Day", "Workout Name", "Target Muscle", "Equipment", "Sets", "Reps");
+        JTable exTable = styledTable(exModel);
         exTable.getColumnModel().getColumn(3).setCellRenderer(new MachineBadgeRenderer());
 
         WorkoutVisualCard visualCard = new WorkoutVisualCard();
@@ -4654,12 +4632,8 @@ public final class gymsyncapp extends JFrame {
         top.add(goalLbl);
         top.add(tfGoal);
 
-        String[] cols = {"Day of Week", "Exercise ID", "Exercise Name", "Muscle Group", "Sets", "Reps"};
-        DefaultTableModel draftModel = new DefaultTableModel(cols, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable draftTable = new JTable(draftModel);
-        styleModernTable(draftTable);
+        DefaultTableModel draftModel = readOnlyModel("Day of Week", "Exercise ID", "Exercise Name", "Muscle Group", "Sets", "Reps");
+        JTable draftTable = styledTable(draftModel);
 
         JPanel adder = createCardPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
         JComboBox<String> cbDay = createStyledComboBox(new String[]{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"});

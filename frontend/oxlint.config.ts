@@ -17,6 +17,5 @@ export default defineConfig({
     'react/purity': 'off',
     'react/set-state-in-effect': 'off',
     'unicorn/catch-error-name': 'off',
-    'unicorn/prefer-string-replace-all': 'off',
   },
 })

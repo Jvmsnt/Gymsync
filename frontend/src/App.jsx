@@ -573,7 +573,7 @@ export default function App() {
                           const lastName = parts.slice(1).join(' ')
                           const baseUser = (firstName + (lastName ? '_' + lastName[0] : ''))
                             .toLowerCase()
-                            .replace(/[^a-z0-9_]/g, '')
+                            .replaceAll(/[^a-z0-9_]/g, '')
                           setEditingMember(null)
                           setPrefillMember({
                             username: baseUser,

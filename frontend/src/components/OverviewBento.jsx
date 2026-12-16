@@ -18,6 +18,7 @@ import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 
 export function OverviewBento({
+  now,
   members,
   report,
   walkInStats,
@@ -63,7 +64,7 @@ export function OverviewBento({
     .map((item) => ({ month: item.month, renewals: item.count }))
 
   const activePct = members.length ? Math.round((activeCount / members.length) * 100) : 0
-  const todayLabel = new Date().toLocaleDateString('en-US', {
+  const todayLabel = now.toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
@@ -78,15 +79,14 @@ export function OverviewBento({
   const memberRates = report?.memberRateCounts || { regular: 0, student: 0, senior: 0, pwd: 0 }
   const walkInRates = report?.walkInRateCounts || { regular: 0, student: 0, senior: 0, pwd: 0 }
   const floorReservations = useMemo(() => {
-    const d = new Date()
-    const nowMin = d.getHours() * 60 + d.getMinutes()
+    const nowMin = now.getHours() * 60 + now.getMinutes()
     const list = [...(activeReservations || [])]
     const live = list.filter((sr) => sr.startMinute <= nowMin && sr.endMinute > nowMin)
     const upcoming = list
       .filter((sr) => sr.startMinute > nowMin)
       .sort((a, b) => a.startMinute - b.startMinute)
     return [...live, ...upcoming].slice(0, 6)
-  }, [activeReservations])
+  }, [activeReservations, now])
   const topExercises = (report?.topExercises || []).slice(0, 5)
 
   return (

@@ -36,7 +36,7 @@ async function postJson(path, body) {
   return data
 }
 
-export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMonthly }) {
+export function WalkInsView({ now, walkIns, stats, isAdmin, onRefresh, onUpgradeToMonthly }) {
   const [fullName, setFullName] = useState('')
   const [contactNo, setContactNo] = useState('')
   const [notes, setNotes] = useState('')
@@ -50,8 +50,7 @@ export function WalkInsView({ walkIns, stats, isAdmin, onRefresh, onUpgradeToMon
 
   const selectedRate = WALKIN_RATES.find((r) => r.id === rateType) || WALKIN_RATES[0]
 
-  const d = new Date()
-  const todayIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()

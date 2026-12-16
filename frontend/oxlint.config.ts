@@ -6,7 +6,6 @@ export default defineConfig({
   env: cloudflare.env,
   ignorePatterns: [...cloudflare.ignorePatterns, 'dist/**'],
   rules: {
-    'react/purity': 'off',
     'react/set-state-in-effect': 'off',
   },
 })

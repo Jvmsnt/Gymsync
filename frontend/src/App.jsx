@@ -1,3 +1,4 @@
+import { useMinuteClock } from '@/lib/useMinuteClock'
 import React, { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { AnimatePresence, motion } from 'motion/react'
@@ -93,6 +94,7 @@ function BrandMark({ className = 'h-8 w-8' }) {
 }
 
 export default function App() {
+  const now = useMinuteClock()
   const [dark, setDark] = useState(true)
   const [user, setUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
@@ -258,7 +260,7 @@ export default function App() {
     .slice(0, 2)
     .toUpperCase()
 
-  const shiftLabel = new Date()
+  const shiftLabel = now
     .toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
     .toUpperCase()
 
@@ -520,6 +522,7 @@ export default function App() {
                   >
                     {activeTab === 'overview' && (
                       <OverviewBento
+                        now={now}
                         members={members}
                         report={report}
                         walkInStats={walkInStats}
@@ -562,6 +565,7 @@ export default function App() {
 
                     {activeTab === 'walkins' && (
                       <WalkInsView
+                        now={now}
                         walkIns={walkIns}
                         stats={walkInStats}
                         isAdmin={isAdmin}

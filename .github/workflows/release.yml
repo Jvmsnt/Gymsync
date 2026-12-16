@@ -50,6 +50,7 @@ jobs:
           node-version: '22'
       - run: ./test.sh
       - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run lint
       - run: npm --prefix frontend run build
       - name: Check committed frontend
         run: |
@@ -90,6 +91,7 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
+      - run: npm --prefix frontend run lint
 
       - name: Build Windows portable app & runnable JAR
         shell: pwsh

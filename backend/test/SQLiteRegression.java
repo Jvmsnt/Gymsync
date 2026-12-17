@@ -64,7 +64,17 @@ public final class SQLiteRegression {
                 repo.saveUser(profile, null);
                 repo.saveExercise(edit);
                 repo.renew(member.userId, today, Renewal.preview(profile, repo.getLatestMembership(member.userId), today).revision());
-                repo.checkIn(member.userId, "Monday");
+                var visit = repo.checkIn(member.userId, "Monday").visit();
+                sql.execute("UPDATE StationReservation SET end_minute=1440");
+                sql.execute("CREATE TRIGGER reject_checkout BEFORE UPDATE ON StationReservation " +
+                        "BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END");
+                expectRollback(() -> repo.checkOutMember(visit.checkinId));
+                assert visit.isCheckedIn();
+                try (var row = sql.executeQuery("SELECT time_out FROM MemberCheckIn")) {
+                    assert row.next() && row.getString(1) == null;
+                }
+                sql.execute("DROP TRIGGER reject_checkout");
+                assert !repo.checkOutMember(visit.checkinId).isCheckedIn();
             }
             try (var repo = new DataRepository("", url)) {
                 repo.initializeDatabase();
@@ -74,6 +84,7 @@ public final class SQLiteRegression {
                 assert repo.getMembershipsByUser(member.userId).size() == 2;
                 assert repo.getAllWorkoutPlans().size() == 1;
                 assert repo.getMemberCheckIns().size() == 1;
+                assert !repo.getMemberCheckIns().get(0).isCheckedIn();
                 assert !repo.getMemberCheckIns().get(0).reservations.isEmpty();
             }
             try (var conn = DriverManager.getConnection(url);

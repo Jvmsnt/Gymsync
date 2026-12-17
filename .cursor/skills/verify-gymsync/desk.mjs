@@ -37,6 +37,14 @@ export async function drive(page, db, proof) {
   assert.deepEqual(passes().map(p => p.fee_paid), [850])
 
   await member.click()
+  await button('Edit Profile').click()
+  const address = '12 Example Street'
+  await page.getByLabel('Address (optional)').fill(address)
+  await capture('02a-edit-profile')
+  await button('Save Changes').click()
+  await page.getByText(address, { exact: true }).waitFor()
+  assert.equal(db.prepare('SELECT address FROM User WHERE user_id=?').get(user.user_id).address, address)
+  assert.equal(passes().length, 1)
   const preview = await page.getByText('Next +1 Month Renewal Preview').locator('..').locator('p').last().innerText()
   await capture('03-renewal-preview')
   await button(/Renew \+1 Month/).click()

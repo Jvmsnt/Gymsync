@@ -5,7 +5,7 @@ Run `.cursor/skills/verify-gymsync/verify.mjs` after [setup](../SKILL.md). Each 
 | Check | Evidence |
 | --- | --- |
 | [Pricing](pricing.md) | 01 student price |
-| [Member registration](members.md) | 02 directory row |
+| [Member registration](members.md) | 02 directory row, 02a profile edit, 03 saved address |
 | [Renewal](renewals.md) | 03 preview and 04 history |
 | [Check-in](check-in.md) | 05 scanner and 06 open visit |
 | [Workout planning](workouts.md) | 06 exercises and station assignments |

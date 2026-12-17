@@ -26,10 +26,10 @@ Open the URL Vite prints. It proxies `/api` to port 8080, so check that GymSync 
 
 | Area | Starting point |
 | --- | --- |
-| Java launchers | [GymsyncServer.java](../backend/src/GymsyncServer.java) handles HTTP routes. [gymsyncapp.java](../backend/src/gymsyncapp.java) runs Swing. Add new production Java files to [sources.txt](../sources.txt) for both launchers and release builds. |
+| Java launchers | [GymsyncServer.java](../backend/src/GymsyncServer.java) handles HTTP and sessions. [DeskRoutes](../backend/src/DeskRoutes.java) handles authenticated operations. [gymsyncapp.java](../backend/src/gymsyncapp.java) assembles the Swing tabs in FrontDeskTabs, AdminTabs and WorkoutTabs. Add new production Java files to [sources.txt](../sources.txt) for both launchers and release builds. |
 | Pricing | [RateTier](../backend/src/RateTier.java) defines charges and ID requirements. The web desk reads `/api/rates`. Walk-in fees can be overridden manually. |
 | Renewals | [Renewal](../backend/src/Renewal.java) previews the next pass. Both desks submit the preview revision to prevent duplicate extensions. Older clients may omit it. |
-| Check-ins | [CheckInPlanner](../backend/src/CheckInPlanner.java) selects the workout day and station slots. [DataRepository](../backend/src/DataRepository.java) validates the visit. [VisitWrites](../backend/src/VisitWrites.java) saves the JDBC plan, visit, and slots in one transaction. |
+| Check-ins | [CheckInPlanner](../backend/src/CheckInPlanner.java) selects the workout day and station slots. [DataRepository](../backend/src/DataRepository.java) validates the visit. [JdbcWrites](../backend/src/JdbcWrites.java) saves the JDBC plan, visit, and slots in one transaction. |
 | React views | [Features](../frontend/src/features) groups members, visits, and workouts. [Components](../frontend/src/components) contains the dashboard and shared controls. |
 | Browser state | [api.js](../frontend/src/lib/api.js) handles HTTP requests. [workspace.js](../frontend/src/lib/workspace.js) keeps confirmed member changes visible during refreshes. |
 

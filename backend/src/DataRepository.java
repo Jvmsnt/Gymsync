@@ -67,19 +67,15 @@ public class DataRepository implements AutoCloseable {
 
     public boolean isDemo() { return demo; }
 
-    private boolean isMySqlUrl() {
-        return jdbcUrl.toLowerCase(Locale.ROOT).startsWith("jdbc:mysql:");
-    }
-
     public boolean isMySql() {
-        return isMySqlUrl();
+        return jdbcUrl.toLowerCase(Locale.ROOT).startsWith("jdbc:mysql:");
     }
 
     private Connection openConnection() throws SQLException {
         Connection conn = !JDBC_USER.isEmpty()
                 ? DriverManager.getConnection(jdbcUrl, JDBC_USER, JDBC_PASS)
                 : DriverManager.getConnection(jdbcUrl);
-        if (!isMySqlUrl()) {
+        if (!isMySql()) {
             try (Statement st = conn.createStatement()) {
                 st.execute("PRAGMA foreign_keys = ON;");
             }
@@ -130,7 +126,7 @@ public class DataRepository implements AutoCloseable {
                 if (!Files.notExists(localStorePath)) GymsyncLocalStore.load(localStorePath, this);
             } else {
                 try (Connection conn = openConnection()) {
-                    GymsyncJdbcSchema.createTablesIfNotExist(conn, isMySqlUrl());
+                    GymsyncJdbcSchema.createTablesIfNotExist(conn, isMySql());
                     GymsyncJdbcSchema.loadFromJdbc(conn, this);
                     jdbcAvailable = true;
                 }
@@ -205,7 +201,12 @@ public class DataRepository implements AutoCloseable {
         admin.dateRegistered = LocalDate.now();
         admin.passwordHash = SecurityUtil.hashPassword(password);
         try (Connection conn = openConnection()) {
-            GymsyncJdbcSchema.initializeRoster(conn, admin, needsLibrary ? exercises : List.of());
+            JdbcWrites.transaction(conn, db -> {
+                JdbcWrites.insertUser(db, admin);
+                if (needsLibrary) {
+                    for (Exercise ex : exercises) JdbcWrites.insertExercise(db, ex);
+                }
+            });
         } catch (SQLException failure) {
             if (needsLibrary) {
                 exercises.clear();
@@ -277,6 +278,7 @@ public class DataRepository implements AutoCloseable {
     boolean storageFailed() { return storageFailed; }
 
     private synchronized void saveToLocalStore() {
+        if (!isLocalDiskBacked()) return;
         if (storageFailed || storeLock == null) throw new IllegalStateException("Local store unavailable");
         try {
             writeSnapshot(localStorePath);
@@ -318,7 +320,7 @@ public class DataRepository implements AutoCloseable {
                         }
                     }
                     u.passwordHash = upgraded;
-                    if (isLocalDiskBacked()) saveToLocalStore();
+                    saveToLocalStore();
                 }
                 return u;
             }
@@ -327,6 +329,14 @@ public class DataRepository implements AutoCloseable {
     }
 
     public List<User> getAllUsers() { return new ArrayList<>(users); }
+
+    User findUser(int id) {
+        return users.stream().filter(u -> u.userId == id).findFirst().orElse(null);
+    }
+
+    long countAdmins() {
+        return users.stream().filter(u -> "Admin".equalsIgnoreCase(u.role)).count();
+    }
 
     public List<User> getMembers() {
         return users.stream().filter(u -> "Member".equalsIgnoreCase(u.role)).collect(Collectors.toList());
@@ -363,24 +373,29 @@ public class DataRepository implements AutoCloseable {
         return new IllegalStateException("Database write failed during " + operation + ": " + sqlEx.getMessage(), sqlEx);
     }
 
-    public User saveUser(User u, String rawPasswordIfNewOrChanged) {
-        if (rawPasswordIfNewOrChanged != null && !rawPasswordIfNewOrChanged.isEmpty()) {
-            u.passwordHash = SecurityUtil.hashPassword(rawPasswordIfNewOrChanged);
+    private void write(String operation, JdbcWrites.Write write) {
+        if (!jdbcAvailable) return;
+        try (Connection conn = openConnection()) {
+            write.run(conn);
+        } catch (SQLException failure) {
+            throw jdbcWriteError(operation, failure);
         }
+    }
+
+    private static void prepareUser(User u, String password) {
+        if (password != null && !password.isEmpty()) u.passwordHash = SecurityUtil.hashPassword(password);
         if (u.discountType == null || u.discountType.isEmpty()) u.discountType = "Regular";
         if (u.fitnessGoal == null || u.fitnessGoal.isEmpty()) u.fitnessGoal = "Bulk";
+    }
+
+    public User saveUser(User u, String rawPasswordIfNewOrChanged) {
+        prepareUser(u, rawPasswordIfNewOrChanged);
         if (u.userId == 0) {
-            int assignedId = nextUserId++;
-            u.userId = assignedId;
+            u.userId = nextUserId++;
             if (u.dateRegistered == null) u.dateRegistered = LocalDate.now();
             if (jdbcAvailable) {
-                try (Connection conn = openConnection();
-                     PreparedStatement ps = conn.prepareStatement(
-                             "INSERT INTO User (user_id, username, password_hash, role, first_name, last_name, " +
-                             "contact_no, birthdate, gender, address, emergency_contact_name, emergency_contact_no, " +
-                             "fitness_level, discount_type, discount_id_no, fitness_goal, date_registered) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
-                    GymsyncJdbcSchema.bindUserInsert(ps, u);
-                    ps.executeUpdate();
+                try (Connection conn = openConnection()) {
+                    JdbcWrites.insertUser(conn, u);
                 } catch (SQLException sqlEx) {
                     u.userId = 0;
                     throw jdbcWriteError("saveUser(insert)", sqlEx);
@@ -388,33 +403,16 @@ public class DataRepository implements AutoCloseable {
             }
             users.add(u);
         } else {
-            if (jdbcAvailable) {
-                try (Connection conn = openConnection();
-                     PreparedStatement ps = conn.prepareStatement(
-                             "UPDATE User SET username=?, password_hash=?, role=?, first_name=?, last_name=?, " +
-                             "contact_no=?, birthdate=?, gender=?, address=?, emergency_contact_name=?, " +
-                             "emergency_contact_no=?, fitness_level=?, discount_type=?, discount_id_no=?, fitness_goal=? WHERE user_id=?")) {
-                    ps.setString(1, u.username);
-                    ps.setString(2, u.passwordHash);
-                    ps.setString(3, u.role);
-                    ps.setString(4, u.firstName);
-                    ps.setString(5, u.lastName);
-                    ps.setString(6, u.contactNo);
-                    ps.setString(7, u.birthdate != null ? u.birthdate.toString() : null);
-                    ps.setString(8, u.gender);
-                    ps.setString(9, u.address);
-                    ps.setString(10, u.emergencyContactName);
-                    ps.setString(11, u.emergencyContactNo);
-                    ps.setString(12, u.fitnessLevel);
-                    ps.setString(13, u.discountType);
-                    ps.setString(14, u.discountIdNo);
-                    ps.setString(15, u.fitnessGoal);
-                    ps.setInt(16, u.userId);
-                    if (ps.executeUpdate() != 1) throw new SQLException("Record no longer exists");
-                } catch (SQLException sqlEx) {
-                    throw jdbcWriteError("saveUser(update)", sqlEx);
-                }
-            }
+            write("saveUser(update)", conn -> {
+                int count = JdbcWrites.update(conn, "UPDATE User SET username=?, password_hash=?, role=?, " +
+                        "first_name=?, last_name=?, contact_no=?, birthdate=?, gender=?, address=?, " +
+                        "emergency_contact_name=?, emergency_contact_no=?, fitness_level=?, discount_type=?, " +
+                        "discount_id_no=?, fitness_goal=? WHERE user_id=?", u.username, u.passwordHash, u.role,
+                        u.firstName, u.lastName, u.contactNo, Objects.toString(u.birthdate, null), u.gender,
+                        u.address, u.emergencyContactName, u.emergencyContactNo, u.fitnessLevel, u.discountType,
+                        u.discountIdNo, u.fitnessGoal, u.userId);
+                if (count != 1) throw new SQLException("Record no longer exists");
+            });
             for (int i = 0; i < users.size(); i++) {
                 if (users.get(i).userId == u.userId) {
                     users.set(i, u);
@@ -433,9 +431,7 @@ public class DataRepository implements AutoCloseable {
                 }
             }
         }
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
         return u;
     }
 
@@ -445,11 +441,7 @@ public class DataRepository implements AutoCloseable {
      */
     public Membership registerMemberWithPass(User u, String rawPassword, LocalDate startDate,
                                              LocalDate endDate, Integer upgradeWalkInId) {
-        if (rawPassword != null && !rawPassword.isEmpty()) {
-            u.passwordHash = SecurityUtil.hashPassword(rawPassword);
-        }
-        if (u.discountType == null || u.discountType.isEmpty()) u.discountType = "Regular";
-        if (u.fitnessGoal == null || u.fitnessGoal.isEmpty()) u.fitnessGoal = "Bulk";
+        prepareUser(u, rawPassword);
         WalkInVisit walkInTarget = null;
         if (upgradeWalkInId != null) {
             walkInTarget = getWalkInById(upgradeWalkInId);
@@ -474,47 +466,11 @@ public class DataRepository implements AutoCloseable {
 
         if (jdbcAvailable) {
             try (Connection conn = openConnection()) {
-                boolean prevAutoCommit = conn.getAutoCommit();
-                conn.setAutoCommit(false);
-                try {
-                    try (PreparedStatement psUser = conn.prepareStatement(
-                            "INSERT INTO User (user_id, username, password_hash, role, first_name, last_name, " +
-                            "contact_no, birthdate, gender, address, emergency_contact_name, emergency_contact_no, " +
-                            "fitness_level, discount_type, discount_id_no, fitness_goal, date_registered) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
-                        GymsyncJdbcSchema.bindUserInsert(psUser, u);
-                        psUser.executeUpdate();
-                    }
-                    try (PreparedStatement psMem = conn.prepareStatement(
-                            "INSERT INTO Membership (membership_id, user_id, discount_type, discount_id_no, fee_paid, start_date, end_date) VALUES (?,?,?,?,?,?,?)")) {
-                        psMem.setInt(1, m.membershipId);
-                        psMem.setInt(2, m.userId);
-                        psMem.setString(3, m.discountType);
-                        psMem.setString(4, m.discountIdNo);
-                        psMem.setDouble(5, m.feePaid);
-                        psMem.setString(6, m.startDate.toString());
-                        psMem.setString(7, m.endDate.toString());
-                        psMem.executeUpdate();
-                    }
-                    if (walkInTarget != null) {
-                        try (PreparedStatement psWalk = conn.prepareStatement(
-                                "UPDATE WalkInVisit SET upgraded_user_id=? WHERE walkin_id=?")) {
-                            psWalk.setInt(1, u.userId);
-                            psWalk.setInt(2, walkInTarget.walkinId);
-                            psWalk.executeUpdate();
-                        }
-                    }
-                    conn.commit();
-                } catch (SQLException sqlEx) {
-                    try {
-                        conn.rollback();
-                    } catch (SQLException rollbackEx) {
-                        sqlEx.addSuppressed(rollbackEx);
-                    }
-                    u.userId = 0;
-                    throw jdbcWriteError("registerMemberWithPass", sqlEx);
-                } finally {
-                    conn.setAutoCommit(prevAutoCommit);
-                }
+                JdbcWrites.transaction(conn, db -> {
+                    JdbcWrites.insertUser(db, u);
+                    JdbcWrites.insertMembership(db, m);
+                    if (upgradeWalkInId != null) JdbcWrites.upgrade(db, u.userId, upgradeWalkInId);
+                });
             } catch (SQLException sqlEx) {
                 u.userId = 0;
                 throw jdbcWriteError("registerMemberWithPass", sqlEx);
@@ -526,22 +482,12 @@ public class DataRepository implements AutoCloseable {
         if (walkInTarget != null) {
             walkInTarget.upgradedUserId = u.userId;
         }
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
         return m;
     }
 
     public void deleteUser(int userId) {
-        if (jdbcAvailable) {
-            try (Connection conn = openConnection();
-                 PreparedStatement ps = conn.prepareStatement("DELETE FROM User WHERE user_id=?")) {
-                ps.setInt(1, userId);
-                ps.executeUpdate();
-            } catch (SQLException sqlEx) {
-                throw jdbcWriteError("deleteUser", sqlEx);
-            }
-        }
+        write("deleteUser", conn -> JdbcWrites.update(conn, "DELETE FROM User WHERE user_id=?", userId));
         users.removeIf(u -> u.userId == userId);
         memberships.removeIf(m -> m.userId == userId);
         workoutPlans.removeIf(wp -> wp.userId == userId);
@@ -551,9 +497,7 @@ public class DataRepository implements AutoCloseable {
                 w.upgradedUserId = null;
             }
         }
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
     }
 
     synchronized Membership renew(int userId, LocalDate today, String expectedRevision) {
@@ -571,26 +515,9 @@ public class DataRepository implements AutoCloseable {
         m.feePaid = renewal.tier().monthly;
         m.startDate = renewal.start();
         m.endDate = renewal.end();
-        if (jdbcAvailable) {
-            try (Connection conn = openConnection();
-                 PreparedStatement ps = conn.prepareStatement(
-                         "INSERT INTO Membership (membership_id, user_id, discount_type, discount_id_no, fee_paid, start_date, end_date) VALUES (?,?,?,?,?,?,?)")) {
-                ps.setInt(1, m.membershipId);
-                ps.setInt(2, m.userId);
-                ps.setString(3, m.discountType);
-                ps.setString(4, m.discountIdNo);
-                ps.setDouble(5, m.feePaid);
-                ps.setString(6, m.startDate.toString());
-                ps.setString(7, m.endDate.toString());
-                ps.executeUpdate();
-            } catch (SQLException sqlEx) {
-                throw jdbcWriteError("renew", sqlEx);
-            }
-        }
+        write("renew", conn -> JdbcWrites.insertMembership(conn, m));
         memberships.add(m);
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
         return m;
     }
 
@@ -604,16 +531,8 @@ public class DataRepository implements AutoCloseable {
         if (ex.exerciseId == 0) {
             ex.exerciseId = nextExerciseId++;
             if (jdbcAvailable) {
-                try (Connection conn = openConnection();
-                     PreparedStatement ps = conn.prepareStatement(
-                             "INSERT INTO Exercise (exercise_id, name, muscle_group, difficulty, equipment, description) VALUES (?,?,?,?,?,?)")) {
-                    ps.setInt(1, ex.exerciseId);
-                    ps.setString(2, ex.name);
-                    ps.setString(3, ex.muscleGroup);
-                    ps.setString(4, ex.difficulty);
-                    ps.setString(5, ex.equipment);
-                    ps.setString(6, ex.description);
-                    ps.executeUpdate();
+                try (Connection conn = openConnection()) {
+                    JdbcWrites.insertExercise(conn, ex);
                 } catch (SQLException sqlEx) {
                     ex.exerciseId = 0;
                     throw jdbcWriteError("saveExercise(insert)", sqlEx);
@@ -621,21 +540,12 @@ public class DataRepository implements AutoCloseable {
             }
             exercises.add(ex);
         } else {
-            if (jdbcAvailable) {
-                try (Connection conn = openConnection();
-                     PreparedStatement ps = conn.prepareStatement(
-                             "UPDATE Exercise SET name=?, muscle_group=?, difficulty=?, equipment=?, description=? WHERE exercise_id=?")) {
-                    ps.setString(1, ex.name);
-                    ps.setString(2, ex.muscleGroup);
-                    ps.setString(3, ex.difficulty);
-                    ps.setString(4, ex.equipment);
-                    ps.setString(5, ex.description);
-                    ps.setInt(6, ex.exerciseId);
-                    if (ps.executeUpdate() != 1) throw new SQLException("Record no longer exists");
-                } catch (SQLException sqlEx) {
-                    throw jdbcWriteError("saveExercise(update)", sqlEx);
-                }
-            }
+            write("saveExercise(update)", conn -> {
+                int count = JdbcWrites.update(conn, "UPDATE Exercise SET name=?, muscle_group=?, difficulty=?, " +
+                        "equipment=?, description=? WHERE exercise_id=?", ex.name, ex.muscleGroup,
+                        ex.difficulty, ex.equipment, ex.description, ex.exerciseId);
+                if (count != 1) throw new SQLException("Record no longer exists");
+            });
             for (int i = 0; i < exercises.size(); i++) {
                 if (exercises.get(i).exerciseId == ex.exerciseId) {
                     exercises.set(i, ex);
@@ -666,9 +576,7 @@ public class DataRepository implements AutoCloseable {
                 }
             }
         }
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
     }
 
     public boolean isExerciseUsedInPlans(int exerciseId) {
@@ -681,19 +589,9 @@ public class DataRepository implements AutoCloseable {
         if (isExerciseUsedInPlans(exerciseId)) {
             return;
         }
-        if (jdbcAvailable) {
-            try (Connection conn = openConnection();
-                 PreparedStatement ps = conn.prepareStatement("DELETE FROM Exercise WHERE exercise_id=?")) {
-                ps.setInt(1, exerciseId);
-                ps.executeUpdate();
-            } catch (SQLException sqlEx) {
-                throw jdbcWriteError("deleteExercise", sqlEx);
-            }
-        }
+        write("deleteExercise", conn -> JdbcWrites.update(conn, "DELETE FROM Exercise WHERE exercise_id=?", exerciseId));
         exercises.removeIf(e -> e.exerciseId == exerciseId);
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
     }
 
     public List<WorkoutPlan> getAllWorkoutPlans() {
@@ -719,7 +617,7 @@ public class DataRepository implements AutoCloseable {
     private void persistWorkout(WorkoutPlan plan, MemberCheckIn visit) {
         if (!jdbcAvailable) return;
         try (Connection conn = openConnection()) {
-            VisitWrites.save(conn, plan, visit);
+            JdbcWrites.save(conn, plan, visit);
         } catch (SQLException failure) {
             if (plan != null) plan.workoutPlanId = 0;
             throw jdbcWriteError(visit == null ? "saveWorkoutPlan" : "checkInMemberAndReserveStations", failure);
@@ -730,44 +628,16 @@ public class DataRepository implements AutoCloseable {
         assignPlanIds(plan);
         persistWorkout(plan, null);
         workoutPlans.add(0, plan);
-        if (isLocalDiskBacked()) saveToLocalStore();
+        saveToLocalStore();
     }
 
     public void deleteWorkoutPlan(int workoutPlanId) {
-        if (jdbcAvailable) {
-            try (Connection conn = openConnection()) {
-                boolean prevAutoCommit = conn.getAutoCommit();
-                conn.setAutoCommit(false);
-                try {
-                    try (PreparedStatement psChild = conn.prepareStatement(
-                            "DELETE FROM WorkoutPlanExercise WHERE workout_plan_id=?")) {
-                        psChild.setInt(1, workoutPlanId);
-                        psChild.executeUpdate();
-                    }
-                    try (PreparedStatement psParent = conn.prepareStatement(
-                            "DELETE FROM WorkoutPlan WHERE workout_plan_id=?")) {
-                        psParent.setInt(1, workoutPlanId);
-                        psParent.executeUpdate();
-                    }
-                    conn.commit();
-                } catch (SQLException sqlEx) {
-                    try {
-                        conn.rollback();
-                    } catch (SQLException rollbackEx) {
-                        sqlEx.addSuppressed(rollbackEx);
-                    }
-                    throw jdbcWriteError("deleteWorkoutPlan", sqlEx);
-                } finally {
-                    conn.setAutoCommit(prevAutoCommit);
-                }
-            } catch (SQLException sqlEx) {
-                throw jdbcWriteError("deleteWorkoutPlan", sqlEx);
-            }
-        }
+        write("deleteWorkoutPlan", conn -> JdbcWrites.transaction(conn, db -> {
+            JdbcWrites.update(db, "DELETE FROM WorkoutPlanExercise WHERE workout_plan_id=?", workoutPlanId);
+            JdbcWrites.update(db, "DELETE FROM WorkoutPlan WHERE workout_plan_id=?", workoutPlanId);
+        }));
         workoutPlans.removeIf(wp -> wp.workoutPlanId == workoutPlanId);
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
     }
 
     public List<WalkInVisit> getWalkIns() {
@@ -799,30 +669,13 @@ public class DataRepository implements AutoCloseable {
         w.timeOut = null;
         w.notes = notes != null ? notes.trim() : "";
         w.upgradedUserId = null;
-        if (jdbcAvailable) {
-            try (Connection conn = openConnection();
-                 PreparedStatement ps = conn.prepareStatement(
-                         "INSERT INTO WalkInVisit (walkin_id, full_name, contact_no, discount_type, discount_id_no, fee_paid, visit_date, time_in, time_out, notes, upgraded_user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)")) {
-                ps.setInt(1, w.walkinId);
-                ps.setString(2, w.fullName);
-                ps.setString(3, w.contactNo);
-                ps.setString(4, w.discountType);
-                ps.setString(5, w.discountIdNo);
-                ps.setDouble(6, w.feePaid);
-                ps.setString(7, w.visitDate.toString());
-                ps.setString(8, w.timeIn);
-                ps.setString(9, null);
-                ps.setString(10, w.notes);
-                ps.setNull(11, Types.INTEGER);
-                ps.executeUpdate();
-            } catch (SQLException sqlEx) {
-                throw jdbcWriteError("addWalkIn", sqlEx);
-            }
-        }
+        write("addWalkIn", conn -> JdbcWrites.update(conn,
+                "INSERT INTO WalkInVisit (walkin_id, full_name, contact_no, discount_type, discount_id_no, " +
+                "fee_paid, visit_date, time_in, time_out, notes, upgraded_user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                w.walkinId, w.fullName, w.contactNo, w.discountType, w.discountIdNo, w.feePaid,
+                w.visitDate.toString(), w.timeIn, null, w.notes, null));
         walkIns.add(0, w);
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
         return w;
     }
 
@@ -831,21 +684,10 @@ public class DataRepository implements AutoCloseable {
         if (w == null) return null;
         if (w.isCheckedIn()) {
             String outTime = LocalTime.now().format(WALKIN_TIME_FMT);
-            if (jdbcAvailable) {
-                try (Connection conn = openConnection();
-                     PreparedStatement ps = conn.prepareStatement(
-                             "UPDATE WalkInVisit SET time_out=? WHERE walkin_id=?")) {
-                    ps.setString(1, outTime);
-                    ps.setInt(2, walkinId);
-                    ps.executeUpdate();
-                } catch (SQLException sqlEx) {
-                    throw jdbcWriteError("checkOutWalkIn", sqlEx);
-                }
-            }
+            write("checkOutWalkIn", conn -> JdbcWrites.update(conn,
+                    "UPDATE WalkInVisit SET time_out=? WHERE walkin_id=?", outTime, walkinId));
             w.timeOut = outTime;
-            if (isLocalDiskBacked()) {
-                saveToLocalStore();
-            }
+            saveToLocalStore();
         }
         return w;
     }
@@ -853,38 +695,17 @@ public class DataRepository implements AutoCloseable {
     public WalkInVisit markWalkInUpgraded(int walkinId, int userId) {
         WalkInVisit w = getWalkInById(walkinId);
         if (w == null) return null;
-        if (jdbcAvailable) {
-            try (Connection conn = openConnection();
-                 PreparedStatement ps = conn.prepareStatement(
-                         "UPDATE WalkInVisit SET upgraded_user_id=? WHERE walkin_id=?")) {
-                ps.setInt(1, userId);
-                ps.setInt(2, walkinId);
-                ps.executeUpdate();
-            } catch (SQLException sqlEx) {
-                throw jdbcWriteError("markWalkInUpgraded", sqlEx);
-            }
-        }
+        write("markWalkInUpgraded", conn -> JdbcWrites.upgrade(conn, userId, walkinId));
         w.upgradedUserId = userId;
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
         return w;
     }
 
     public void deleteWalkIn(int walkinId) {
-        if (jdbcAvailable) {
-            try (Connection conn = openConnection();
-                 PreparedStatement ps = conn.prepareStatement("DELETE FROM WalkInVisit WHERE walkin_id=?")) {
-                ps.setInt(1, walkinId);
-                ps.executeUpdate();
-            } catch (SQLException sqlEx) {
-                throw jdbcWriteError("deleteWalkIn", sqlEx);
-            }
-        }
+        write("deleteWalkIn", conn -> JdbcWrites.update(conn,
+                "DELETE FROM WalkInVisit WHERE walkin_id=?", walkinId));
         walkIns.removeIf(w -> w.walkinId == walkinId);
-        if (isLocalDiskBacked()) {
-            saveToLocalStore();
-        }
+        saveToLocalStore();
     }
 
     public List<MemberCheckIn> getMemberCheckIns() {
@@ -962,7 +783,7 @@ public class DataRepository implements AutoCloseable {
         if (persistStore) persistWorkout(generated ? plan : null, visit);
         if (generated) workoutPlans.add(0, plan);
         memberCheckIns.add(0, visit);
-        if (persistStore && isLocalDiskBacked()) saveToLocalStore();
+        if (persistStore) saveToLocalStore();
         return visit;
     }
 
@@ -970,37 +791,22 @@ public class DataRepository implements AutoCloseable {
         MemberCheckIn ci = getMemberCheckInById(checkinId);
         if (ci == null) return null;
         if (ci.isCheckedIn()) {
-            String outTime = LocalTime.now().format(WALKIN_TIME_FMT);
-            int nowMin = LocalTime.now().getHour() * 60 + LocalTime.now().getMinute();
-            if (jdbcAvailable) {
-                try (Connection conn = openConnection()) {
-                    try (PreparedStatement ps = conn.prepareStatement(
-                            "UPDATE MemberCheckIn SET time_out=? WHERE checkin_id=?")) {
-                        ps.setString(1, outTime);
-                        ps.setInt(2, checkinId);
-                        ps.executeUpdate();
-                    }
-                    try (PreparedStatement ps2 = conn.prepareStatement(
-                            "UPDATE StationReservation SET end_minute=CASE WHEN start_minute > ? THEN start_minute ELSE ? END WHERE checkin_id=? AND end_minute > ?")) {
-                        ps2.setInt(1, nowMin);
-                        ps2.setInt(2, nowMin);
-                        ps2.setInt(3, checkinId);
-                        ps2.setInt(4, nowMin);
-                        ps2.executeUpdate();
-                    }
-                } catch (SQLException sqlEx) {
-                    throw jdbcWriteError("checkOutMember", sqlEx);
-                }
-            }
+            LocalTime now = LocalTime.now();
+            String outTime = now.format(WALKIN_TIME_FMT);
+            int nowMin = now.toSecondOfDay() / 60;
+            write("checkOutMember", conn -> JdbcWrites.transaction(conn, db -> {
+                JdbcWrites.update(db, "UPDATE MemberCheckIn SET time_out=? WHERE checkin_id=?", outTime, checkinId);
+                JdbcWrites.update(db, "UPDATE StationReservation SET end_minute=" +
+                        "CASE WHEN start_minute > ? THEN start_minute ELSE ? END WHERE checkin_id=? AND end_minute > ?",
+                        nowMin, nowMin, checkinId, nowMin);
+            }));
             ci.timeOut = outTime;
             for (StationReservation sr : ci.reservations) {
                 if (sr.endMinute > nowMin) {
                     sr.endMinute = Math.max(sr.startMinute, nowMin);
                 }
             }
-            if (isLocalDiskBacked()) {
-                saveToLocalStore();
-            }
+            saveToLocalStore();
         }
         return ci;
     }

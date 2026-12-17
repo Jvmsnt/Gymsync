@@ -28,7 +28,7 @@ Run `.cursor/skills/verify-gymsync/verify.mjs`. The same doctor runs first. Foll
 
 ## Evidence
 
-Read the printed Evidence directory under the OS temporary directory. Require exit 0, a passed.txt containing desk, nine numbered screenshots with matching accessibility snapshots, and sqlite.json with the three saved cycles, open visit, plan and reservations. A doctor-only run writes doctor instead. On failure inspect stderr and failure.png if available. Copy evidence to durable storage before the OS clears temporary files. Never commit screenshots or database files.
+Read the printed Evidence directory under the OS temporary directory. Require exit 0, a passed.txt containing desk, ten numbered screenshots with matching accessibility snapshots, and sqlite.json with the three saved cycles, open visit, plan and reservations. A doctor-only run writes doctor instead. On failure inspect stderr and failure.png if available. Copy evidence to durable storage before the OS clears temporary files. Never commit screenshots or database files.
 
 ## Cleanup
 

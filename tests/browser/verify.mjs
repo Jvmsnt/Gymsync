@@ -11,7 +11,7 @@ import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { drive } from './desk.mjs'
 
-const root = resolve(import.meta.dirname, '../../..')
+const root = resolve(import.meta.dirname, '../..')
 const driver = resolve(process.env.SQLITE_JAR || join(root, 'lib/sqlite-jdbc.jar'))
 assert.equal(createHash('sha256').update(readFileSync(driver)).digest('hex'),
   '5c8609d2ca341deb8c6f71778974b5ba4995c7d32d7c7c89d9392a3e72c39291', 'Expected SQLite JDBC 3.49.1.0')

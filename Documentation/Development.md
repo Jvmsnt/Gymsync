@@ -60,7 +60,19 @@ npm --prefix frontend run build
 
 Commit any changes to `frontend/dist/`. The Java server serves those files directly, and release builds embed them under `/dist` in the JAR.
 
-For web desk changes, follow [verify-gymsync](../.cursor/skills/verify-gymsync/SKILL.md). It drives Chromium against a disposable SQLite roster and checks saved records against the visible results.
+## Browser tests
+
+The [Playwright suite](../tests/browser) checks pricing, registration, renewals, check-in, workout planning, the dashboard, and exercise demos against a temporary SQLite database.
+
+Use Node.js 24 and JDK 17 or newer. After installing frontend dependencies, run these setup commands from the repository root on macOS or Linux.
+
+```sh
+npm --prefix tests/browser ci
+tests/browser/node_modules/.bin/playwright install chromium --only-shell
+curl -fsSL https://repo.maven.apache.org/maven2/org/xerial/sqlite-jdbc/3.49.1.0/sqlite-jdbc-3.49.1.0.jar -o lib/sqlite-jdbc.jar
+```
+
+Run the suite with `npm --prefix tests/browser test`. It builds the app, starts a local server, and prints the temporary directory containing screenshots and database checks. To use an existing SQLite JDBC 3.49.1.0 driver, skip the download and set `SQLITE_JAR` to its absolute path.
 
 ## Windows releases
 

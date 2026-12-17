@@ -11,7 +11,7 @@ Use JDK 17 and Node.js 22 to match CI. Run these commands from the repository ro
 GYMSYNC_STORE_FILE=memory ./run.sh --headless
 ```
 
-Open http://127.0.0.1:8080 and use a demo login shortcut. Memory mode takes precedence over JDBC and discards changes on exit. Omit `--headless` to launch the browser window. See [README.md](README.md) for Windows, Swing, and persistent setup.
+Open http://127.0.0.1:8080 and use a demo login shortcut. Memory mode takes precedence over JDBC and discards changes on exit. Omit `--headless` to launch the browser window. See the [quick start](README.md) for Windows and the [setup guide](Documentation/Setup.md) for Swing and persistent storage.
 
 For live frontend development, keep the Java server running and use a second terminal.
 
@@ -32,7 +32,7 @@ Open the URL printed by Vite. It proxies `/api` to port 8080. The Java server it
 
 Treat `gymsync.dat`, its lock file, database files and credentials as private runtime state. Use memory mode or a temporary store for experiments. Persistent first launch requires an admin password of at least 12 characters. Keep demo credentials confined to demo mode.
 
-Local storage defaults to `gymsync.dat`. An existing `gymsync.db` can select SQLite automatically. Choose a backend explicitly if both exist. Switching backends does not migrate records. See `GYMSYNC_STORE_FILE` and `GYMSYNC_DB_URL` in the README.
+Local storage defaults to `gymsync.dat`. An existing `gymsync.db` can select SQLite automatically. Choose a backend explicitly if both exist. Switching backends does not migrate records. See `GYMSYNC_STORE_FILE` and `GYMSYNC_DB_URL` in the [storage settings](Documentation/Setup.md#storage).
 
 For persisted field changes, check local round trips in `GymsyncLocalStore.java`, JDBC reads and writes in `DataRepository`, schema setup in `GymsyncJdbcSchema.java`, the optional MySQL script `gymsync_database_schema_and_seed.sql`, and fixtures in `GymsyncDemoSeeds.java`. Test loading older data with a disposable copy.
 

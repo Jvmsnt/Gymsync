@@ -1,0 +1,10 @@
+{
+  "name": "gymsync-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node verify.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}

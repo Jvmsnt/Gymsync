@@ -14,7 +14,7 @@ Choose River Vega in Members and read Next +1 Month Renewal Preview.
 
 Preconditions: River has exactly one current Student cycle.
 
-- Run `.cursor/skills/verify-gymsync/verify.mjs` from the checkout root.
+- Run `npm --prefix tests/browser test` from the checkout root.
 - Record the preview in 03. Click Renew +1 Month once. Check Cycle #0002 in 04 and match its saved dates to the preview and its fee to ₱850.
 
 ## Gotchas

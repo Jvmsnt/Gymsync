@@ -15,7 +15,7 @@ Open Members → Register Member from the directory. Select the saved row and ch
 
 Preconditions: Use the empty roster and student pricing case.
 
-- Run `.cursor/skills/verify-gymsync/verify.mjs` from the checkout root.
+- Run `npm --prefix tests/browser test` from the checkout root.
 - Enter River Vega with username qa_river and the required contact details. Click Activate Pass · ₱850. Expect one River Vega row in capture 02 and a first Student cycle of ₱850 in sqlite.json.
 
 - Set the address to 12 Example Street (02a) and save. Check the drawer (03) and the SQLite user row for the new address. The member must still have exactly one cycle.

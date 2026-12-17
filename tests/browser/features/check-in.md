@@ -14,7 +14,7 @@ Navigate to Check-in in the sidebar.
 
 Preconditions: River has a current pass and no open visit.
 
-- Run `.cursor/skills/verify-gymsync/verify.mjs` from the checkout root.
+- Run `npm --prefix tests/browser test` from the checkout root.
 - Enter @qa_river in Scan Pass, leave Auto Split Day selected and capture 05. Click Check In & Reserve Stations. Expect a workout in 06 and one open visit for River in SQLite.
 
 ## Gotchas

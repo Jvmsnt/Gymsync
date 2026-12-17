@@ -13,7 +13,7 @@ Choose Dashboard in the sidebar. Search for `qa_river` in the renewal queue and 
 
 ## Driving it with Playwright
 
-Run `.cursor/skills/verify-gymsync/verify.mjs` from the repository root. The steps follow the workout check.
+Run `npm --prefix tests/browser test` from the repository root. The steps follow the workout check.
 
 1. Expect one member check-in and one member on the floor.
 2. In the dashboard search box, enter `qa_river`. Open Renew and record the proposed dates in 07.

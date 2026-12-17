@@ -46,4 +46,4 @@ for revision in ['288226d', 'HEAD']:
 PY
 ```
 
-See [Development](Development.md) for the automated checks and the [browser feature map](../.cursor/skills/verify-gymsync/features/README.md) for the tested journeys.
+See [Development](Development.md) for the automated checks and the [browser feature map](../tests/browser/features/README.md) for the tested journeys.

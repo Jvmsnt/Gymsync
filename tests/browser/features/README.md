@@ -1,6 +1,6 @@
 # GymSync web verification map
 
-Run `.cursor/skills/verify-gymsync/verify.mjs` after [setup](../SKILL.md). Each run starts with an empty roster, one administrator and seeded exercises. The seven checks share one synthetic student and run in order.
+Run `npm --prefix tests/browser test` after [setup](../../../Documentation/Development.md#browser-tests). Each run starts with an empty roster, one administrator and seeded exercises. The seven checks share one synthetic student and run in order.
 
 | Check | Evidence |
 | --- | --- |

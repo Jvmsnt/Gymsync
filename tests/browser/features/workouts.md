@@ -14,7 +14,7 @@ On Check-in, view the schedule after reserving stations.
 
 Preconditions: The exercise library is populated and River has no custom plan.
 
-- Run `.cursor/skills/verify-gymsync/verify.mjs` from the checkout root.
+- Run `npm --prefix tests/browser test` from the checkout root.
 - Read the schedule in 06. Require every exercise and station to appear on screen. Compare reserved exercise IDs with the saved plan for this visit’s split in sqlite.json.
 
 ## Gotchas

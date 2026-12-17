@@ -693,6 +693,11 @@ public final class GymsyncTest {
                 assertEquals(200, req(admin, baseUrl, "POST", "/api/login",
                         "{\"username\":\"admin\",\"password\":\"admin123\"}").statusCode(), "Admin login succeeds");
                 assertEquals(200, req(admin, baseUrl, "GET", "/api/staff", null).statusCode(), "Admin /api/staff 200");
+                var missingRole = req(admin, baseUrl, "PUT", "/api/staff/1", """
+                        {"username":"admin","firstName":"Test","lastName":"Admin","contactNo":"09175550101"}
+                        """);
+                assertEquals(400, missingRole.statusCode(), "An omitted role cannot demote the only admin");
+                assertTrue(missingRole.body().contains("last Admin"), "Expected last admin protection");
                 assertEquals(200, req(admin, baseUrl, "GET", "/api/reports/csv", null).statusCode(), "Admin CSV 200");
                 assertEquals(404, req(admin, baseUrl, "DELETE", "/api/exercises/99999", null).statusCode(), "Missing exercise 404");
                 assertEquals(404, req(admin, baseUrl, "DELETE", "/api/workout-plans/99999", null).statusCode(), "Missing plan 404");
@@ -846,8 +851,31 @@ public final class GymsyncTest {
         }
     }
 
+    private static void testSwingTabs() throws Exception {
+        try (var repo = new DataRepository("memory", "")) {
+            repo.initializeDatabase();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                var desk = new FrontDeskTabs(null, repo);
+                var admin = new AdminTabs(null, repo);
+                var workouts = new WorkoutTabs(null, repo);
+                for (boolean dark : new boolean[]{true, false}) {
+                    swing.SwingUi.installLookAndFeel(dark);
+                    var tabs = List.of(desk.buildFrontDeskMemberTab(true), desk.buildFrontDeskMemberTab(false),
+                            desk.buildWalkInTab(true), desk.buildWalkInTab(false), desk.buildAlertListTab(),
+                            admin.buildReportsTab(), admin.buildAdminUserManagementTab(repo.getAllUsers().get(0)),
+                            workouts.buildExerciseLibraryTab(), workouts.buildStaffWorkoutHelperTab());
+                    for (var tab : tabs) {
+                        assertTrue(tab.getComponentCount() > 0, "Swing tab must contain controls");
+                        if (tab.getClientProperty("onTabSelected") instanceof Runnable refresh) refresh.run();
+                    }
+                }
+            });
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         System.setProperty("gymsync.store.file", "memory");
+        runTest("testSwingTabs", GymsyncTest::testSwingTabs);
         runTest("testCheckInDraft", GymsyncTest::testCheckInDraft);
         runTest("testRateNormalizationAndFees", GymsyncTest::testRateNormalizationAndFees);
         runTest("testMembershipReport", GymsyncTest::testMembershipReport);

@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dialog'
 import { api } from '@/lib/api'
 
-export function MemberFormModal({ rates, open, member, prefillMember, onClose, onSaved }) {
+export function MemberFormModal({ rates, member, prefillMember, onClose, onSaved }) {
   const isNew = !member
   const isUpgrade = isNew && !!prefillMember?.fromWalkInId
   const [form, setForm] = useState(() =>
@@ -49,6 +49,14 @@ export function MemberFormModal({ rates, open, member, prefillMember, onClose, o
   const tier = rates.find((rate) => rate.id === currentRate)
   const needsRateId = tier?.needsId
 
+  const textField = (name, label, props = {}) => (
+    <div className="space-y-1">
+      <Label htmlFor={name}>{label}</Label>
+      <Input id={name} {...props} value={form[name] || ''}
+        onChange={(event) => setForm({ ...form, [name]: event.target.value })} />
+    </div>
+  )
+
   const submit = async (e) => {
     e.preventDefault()
     if (!tier) {
@@ -73,7 +81,7 @@ export function MemberFormModal({ rates, open, member, prefillMember, onClose, o
   }
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-xl bg-card border-input">
         <DialogHeader>
           <DialogTitle>
@@ -90,26 +98,11 @@ export function MemberFormModal({ rates, open, member, prefillMember, onClose, o
 
         <form onSubmit={submit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div className="space-y-1">
-              <Label>Username *</Label>
-              <Input value={form.username || ''} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label>{isNew ? 'Password *' : 'New Password (optional)'}</Label>
-              <Input type="password" value={form.password || ''} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label>First Name *</Label>
-              <Input value={form.firstName || ''} onChange={(e) => setForm({ ...form, firstName: e.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label>Last Name *</Label>
-              <Input value={form.lastName || ''} onChange={(e) => setForm({ ...form, lastName: e.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label>Contact No. *</Label>
-              <Input value={form.contactNo || ''} onChange={(e) => setForm({ ...form, contactNo: e.target.value })} />
-            </div>
+            {textField('username', 'Username *')}
+            {textField('password', isNew ? 'Password *' : 'New Password (optional)', { type: 'password' })}
+            {textField('firstName', 'First Name *')}
+            {textField('lastName', 'Last Name *')}
+            {textField('contactNo', 'Contact No. *')}
             <div className="space-y-1">
               <Label>Fitness Level *</Label>
               <Select value={form.fitnessLevel || 'Beginner'} onValueChange={(v) => setForm({ ...form, fitnessLevel: v })}>
@@ -158,14 +151,8 @@ export function MemberFormModal({ rates, open, member, prefillMember, onClose, o
                 />
               </div>
             )}
-            <div className="space-y-1">
-              <Label>Emergency Contact Name *</Label>
-              <Input value={form.emergencyContactName || ''} onChange={(e) => setForm({ ...form, emergencyContactName: e.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label>Emergency Contact No. *</Label>
-              <Input value={form.emergencyContactNo || ''} onChange={(e) => setForm({ ...form, emergencyContactNo: e.target.value })} />
-            </div>
+            {textField('emergencyContactName', 'Emergency Contact Name *')}
+            {textField('emergencyContactNo', 'Emergency Contact No. *')}
             <div className="space-y-1">
               <Label>Gender</Label>
               <Select value={form.gender || 'Male'} onValueChange={(v) => setForm({ ...form, gender: v })}>
@@ -178,16 +165,10 @@ export function MemberFormModal({ rates, open, member, prefillMember, onClose, o
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1">
-              <Label>Birthdate (YYYY-MM-DD)</Label>
-              <Input placeholder="2002-05-15" value={form.birthdate || ''} onChange={(e) => setForm({ ...form, birthdate: e.target.value })} />
-            </div>
+            {textField('birthdate', 'Birthdate (YYYY-MM-DD)', { placeholder: '2002-05-15' })}
           </div>
 
-          <div className="space-y-1">
-            <Label>Address (optional)</Label>
-            <Input value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-          </div>
+          {textField('address', 'Address (optional)')}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

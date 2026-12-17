@@ -7,9 +7,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.SecureRandom;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -85,6 +82,7 @@ public final class GymsyncServer {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private final DataRepository repo;
     private final ApiResponses responses;
+    private final DeskRoutes routes;
     private final Map<String, SessionRecord> activeSessions = new ConcurrentHashMap<>();
     private final Map<String, LoginAttemptBucket> loginFailures = new ConcurrentHashMap<>();
 
@@ -120,6 +118,9 @@ public final class GymsyncServer {
     GymsyncServer(DataRepository repo, boolean interactive) {
         this.repo = repo;
         this.responses = new ApiResponses(repo);
+        this.routes = new DeskRoutes(repo, responses, (id, exceptToken) ->
+                activeSessions.entrySet().removeIf(entry ->
+                        entry.getValue().userId == id && !entry.getKey().equals(exceptToken)));
         if (interactive) {
             repo.openForSetup();
             if (repo.needsSetup()) setupToken = generateSessionToken();
@@ -237,16 +238,15 @@ public final class GymsyncServer {
         String method = ex.getRequestMethod().toUpperCase(Locale.ROOT);
         URI uri = ex.getRequestURI();
         String path = uri.getPath();
-        String query = uri.getRawQuery();
 
         if ("OPTIONS".equals(method)) {
-            sendJson(ex, 204, "");
+            HttpJson.sendJson(ex, 204, "");
             return;
         }
 
         try {
             if (repo.storageFailed()) {
-                sendError(ex, 503, "Storage unavailable. Restore the local store and restart GymSync.");
+                HttpJson.sendError(ex, 503, "Storage unavailable. Restore the local store and restart GymSync.");
                 return;
             }
             if (!enforceMutatingCsrfAndContentType(ex, method)) {
@@ -254,7 +254,7 @@ public final class GymsyncServer {
             }
 
             if ("GET".equals(method) && "/api/health".equals(path)) {
-                sendJson(ex, 200, GymsyncCodec.obj(
+                HttpJson.sendJson(ex, 200, GymsyncCodec.obj(
                         "jdbcConnected", repo.isJdbcConnected(),
                         "isMySql", repo.isMySql(),
                         "persistent", repo.isPersistent(),
@@ -267,12 +267,12 @@ public final class GymsyncServer {
 
             if ("POST".equals(method) && "/api/setup".equals(path)) {
                 if (setupToken == null) {
-                    sendError(ex, 409, "Setup is already complete. Reload to sign in.");
+                    HttpJson.sendError(ex, 409, "Setup is already complete. Reload to sign in.");
                     return;
                 }
-                Map<String, String> body = GymsyncCodec.parseFlatJson(readBody(ex));
+                Map<String, String> body = HttpJson.fields(ex);
                 if (!setupToken.equals(body.get("token"))) {
-                    sendError(ex, 403, "Use the setup window opened by GymSync.");
+                    HttpJson.sendError(ex, 403, "Use the setup window opened by GymSync.");
                     return;
                 }
                 User admin = repo.completeSetup(body.get("password"));
@@ -281,7 +281,7 @@ public final class GymsyncServer {
                 return;
             }
             if (repo.needsSetup()) {
-                sendError(ex, 403, "Finish administrator setup first.");
+                HttpJson.sendError(ex, 403, "Finish administrator setup first.");
                 return;
             }
 
@@ -297,43 +297,34 @@ public final class GymsyncServer {
 
             User sessionUser = resolveSessionUser(ex);
             if (sessionUser == null) {
-                sendError(ex, 401, "Authentication required. Please sign in.");
+                HttpJson.sendError(ex, 401, "Authentication required. Please sign in.");
                 return;
             }
             boolean isAdmin = "Admin".equalsIgnoreCase(sessionUser.role);
 
             if ("GET".equals(method) && "/api/rates".equals(path)) {
-                sendJson(ex, 200, responses.rates());
+                HttpJson.sendJson(ex, 200, responses.rates());
                 return;
             }
 
             if ("GET".equals(method) && "/api/me".equals(path)) {
-                sendJson(ex, 200, GymsyncCodec.obj("user", responses.user(sessionUser)));
+                HttpJson.sendJson(ex, 200, GymsyncCodec.obj("user", responses.user(sessionUser)));
                 return;
             }
 
-            if (handleMemberRoutes(ex, method, path, isAdmin)
-                    || handleWalkInRoutes(ex, method, path, isAdmin)
-                    || handleCheckInRoutes(ex, method, path)
-                    || handleAlertRoutes(ex, method, path)
-                    || handleStaffRoutes(ex, method, path, sessionUser, isAdmin)
-                    || handleExerciseRoutes(ex, method, path, isAdmin)
-                    || handleWorkoutPlanRoutes(ex, method, path, query)
-                    || handleReportRoutes(ex, method, path, isAdmin)) {
-                return;
-            }
+            if (routes.handle(ex, method, path, sessionUser, isAdmin)) return;
 
-            sendError(ex, 404, "Endpoint not found: " + path);
+            HttpJson.sendError(ex, 404, "Endpoint not found: " + path);
         } catch (ConcurrentModificationException changed) {
-            sendError(ex, 409, changed.getMessage());
+            HttpJson.sendError(ex, 409, changed.getMessage());
         } catch (UncheckedIOException failure) {
             System.err.println(failure.getCause());
-            sendError(ex, 503, "Save failed. Check disk space and permissions before retrying.");
+            HttpJson.sendError(ex, 503, "Save failed. Check disk space and permissions before retrying.");
         } catch (IllegalArgumentException e) {
-            sendError(ex, 400, e.getMessage());
+            HttpJson.sendError(ex, 400, e.getMessage());
         } catch (Exception e) {
             System.err.println("[GymsyncServer] Internal error on " + method + " " + path + ": " + e.getMessage());
-            sendError(ex, 500, "An internal server error occurred.");
+            HttpJson.sendError(ex, 500, "An internal server error occurred.");
         }
     }
 
@@ -346,17 +337,17 @@ public final class GymsyncServer {
         String origin = ex.getRequestHeaders().getFirst("Origin");
         String referer = ex.getRequestHeaders().getFirst("Referer");
         if (secFetchSite != null && "cross-site".equalsIgnoreCase(secFetchSite.trim())) {
-            sendError(ex, 403, "Cross-origin request blocked.");
+            HttpJson.sendError(ex, 403, "Cross-origin request blocked.");
             return false;
         }
         if (origin != null && !origin.trim().isEmpty()) {
             if ("null".equalsIgnoreCase(origin.trim()) || !originMatchesHost(origin.trim(), hostHeader)) {
-                sendError(ex, 403, "Cross-origin request blocked.");
+                HttpJson.sendError(ex, 403, "Cross-origin request blocked.");
                 return false;
             }
         } else if (referer != null && !referer.trim().isEmpty()) {
             if (!originMatchesHost(referer.trim(), hostHeader)) {
-                sendError(ex, 403, "Cross-origin request blocked.");
+                HttpJson.sendError(ex, 403, "Cross-origin request blocked.");
                 return false;
             }
         }
@@ -367,18 +358,10 @@ public final class GymsyncServer {
                 if (ctLower.startsWith("application/x-www-form-urlencoded")
                         || ctLower.startsWith("multipart/form-data")
                         || ctLower.startsWith("text/plain")) {
-                    sendError(ex, 415, "Content-Type must be application/json.");
+                    HttpJson.sendError(ex, 415, "Content-Type must be application/json.");
                     return false;
                 }
             }
-        }
-        return true;
-    }
-
-    private boolean requireAdmin(HttpExchange ex, boolean isAdmin) throws IOException {
-        if (!isAdmin) {
-            sendError(ex, 403, "Administrator access required.");
-            return false;
         }
         return true;
     }
@@ -393,11 +376,11 @@ public final class GymsyncServer {
     }
 
     private void handleLogin(HttpExchange ex) throws IOException {
-        Map<String, String> body = GymsyncCodec.parseFlatJson(readBody(ex));
+        Map<String, String> body = HttpJson.fields(ex);
         String u = body.getOrDefault("username", "").trim();
         String p = body.getOrDefault("password", "");
         if (u.isEmpty() || p.isEmpty()) {
-            sendError(ex, 400, "Username and password are required.");
+            HttpJson.sendError(ex, 400, "Username and password are required.");
             return;
         }
         String remoteIp = (ex.getRemoteAddress() != null && ex.getRemoteAddress().getAddress() != null)
@@ -415,19 +398,19 @@ public final class GymsyncServer {
             } else if (bucket.failures >= maxAttempts) {
                 long retrySec = Math.max(1L, (windowMs - (now - bucket.windowStartMs) + 999L) / 1000L);
                 ex.getResponseHeaders().set("Retry-After", String.valueOf(retrySec));
-                sendError(ex, 429, "Too many failed sign-in attempts. Please wait before trying again.");
+                HttpJson.sendError(ex, 429, "Too many failed sign-in attempts. Please wait before trying again.");
                 return;
             }
         }
         User auth = repo.authenticate(u, p);
         if (auth == null) {
             recordLoginFailure(rateKey, bucket, now);
-            sendError(ex, 401, "Invalid username or password.");
+            HttpJson.sendError(ex, 401, "Invalid username or password.");
             return;
         }
         if (!"Admin".equalsIgnoreCase(auth.role) && !"Staff".equalsIgnoreCase(auth.role)) {
             recordLoginFailure(rateKey, bucket, now);
-            sendError(ex, 403, "Desk Management Access Only. Please sign in with an Admin or Staff account.");
+            HttpJson.sendError(ex, 403, "Desk Management Access Only. Please sign in with an Admin or Staff account.");
             return;
         }
         loginFailures.remove(rateKey);
@@ -442,7 +425,7 @@ public final class GymsyncServer {
         String sessionToken = generateSessionToken();
         activeSessions.put(sessionToken, new SessionRecord(auth.userId, System.currentTimeMillis()));
         setSessionCookie(ex, sessionToken);
-        sendJson(ex, 200, GymsyncCodec.obj("user", responses.user(auth)));
+        HttpJson.sendJson(ex, 200, GymsyncCodec.obj("user", responses.user(auth)));
     }
 
     private void handleLogout(HttpExchange ex) throws IOException {
@@ -451,620 +434,14 @@ public final class GymsyncServer {
             activeSessions.remove(token);
         }
         clearSessionCookie(ex);
-        sendJson(ex, 200, GymsyncCodec.obj("ok", true));
-    }
-
-    private boolean handleMemberRoutes(HttpExchange ex, String method, String path, boolean isAdmin) throws IOException {
-        if ("/api/members".equals(path)) {
-            if ("GET".equals(method)) {
-                sendJson(ex, 200, GymsyncCodec.obj("members", responses.members(LocalDate.now())));
-                return true;
-            }
-            if ("POST".equals(method)) {
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                String err = validateMember(b, true, 0);
-                if (err != null) { sendError(ex, 400, err); return true; }
-                String rawWalkInId = b.getOrDefault("fromWalkInId", "").trim();
-                Integer upgradeWalkInId = null;
-                if (!rawWalkInId.isEmpty()) {
-                    int walkInId = parsePositiveInt(rawWalkInId, "walk-in ID");
-                    WalkInVisit walkIn = repo.getWalkInById(walkInId);
-                    if (walkIn == null) { sendError(ex, 404, "Walk-in guest not found."); return true; }
-                    if (walkIn.isUpgraded()) {
-                        sendError(ex, 400, "Walk-in guest has already been upgraded to a monthly member.");
-                        return true;
-                    }
-                    upgradeWalkInId = walkInId;
-                }
-                User u = applyMemberFields(new User(), b);
-                LocalDate start = LocalDate.now();
-                repo.registerMemberWithPass(u, b.getOrDefault("password", "").trim(), start, start.plusMonths(1), upgradeWalkInId);
-                sendJson(ex, 201, GymsyncCodec.obj("member", responses.memberDetail(u, start)));
-                return true;
-            }
-            return false;
-        }
-
-        if (path.startsWith("/api/members/")) {
-            String rest = path.substring("/api/members/".length());
-            if (rest.endsWith("/memberships") && "GET".equals(method)) {
-                int id = parsePositiveInt(rest.substring(0, rest.length() - "/memberships".length()), "member ID");
-                User target = findMember(id);
-                if (target == null) { sendError(ex, 404, "Member not found."); return true; }
-                LocalDate today = LocalDate.now();
-                List<Membership> history = repo.getMembershipsByUser(id);
-                List<GymsyncCodec.RawJson> items = new ArrayList<>();
-                for (int i = 0; i < history.size(); i++) {
-                    Membership ms = history.get(i);
-                    items.add(GymsyncCodec.obj(
-                            "membershipId", ms.membershipId,
-                            "userId", ms.userId,
-                            "discountType", ms.discountType != null ? ms.discountType : "Regular",
-                            "discountIdNo", ms.discountIdNo != null ? ms.discountIdNo : "",
-                            "feePaid", ms.feePaid,
-                            "startDate", ms.startDate.toString(),
-                            "endDate", ms.endDate.toString(),
-                            "status", ms.getComputedStatus(today),
-                            "daysRemaining", ms.getDaysRemaining(today),
-                            "isCurrent", i == 0
-                    ));
-                }
-                sendJson(ex, 200, GymsyncCodec.obj("memberId", id, "memberships", GymsyncCodec.arr(items)));
-                return true;
-            }
-            if (rest.endsWith("/renew") && "POST".equals(method)) {
-                int id = parsePositiveInt(rest.substring(0, rest.length() - "/renew".length()), "member ID");
-                User target = findMember(id);
-                if (target == null) { sendError(ex, 404, "Member not found."); return true; }
-                String body = readBody(ex);
-                String revision = body.isBlank() ? null : GymsyncCodec.parseFlatJson(body).get("revision");
-                LocalDate today = LocalDate.now();
-                var renewed = repo.renew(id, today, revision);
-                sendJson(ex, 200, GymsyncCodec.obj(
-                        "startDate", renewed.startDate.toString(),
-                        "endDate", renewed.endDate.toString(),
-                        "discountType", renewed.discountType,
-                        "feePaid", renewed.feePaid,
-                        "member", responses.memberDetail(target, today)
-                ));
-                return true;
-            }
-            int id = parsePositiveInt(rest, "member ID");
-            User existing = findMember(id);
-            if (existing == null) { sendError(ex, 404, "Member not found."); return true; }
-            if ("GET".equals(method)) {
-                sendJson(ex, 200, GymsyncCodec.obj("member", responses.memberDetail(existing, LocalDate.now())));
-                return true;
-            }
-            if ("PUT".equals(method)) {
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                String err = validateMember(b, false, id);
-                if (err != null) { sendError(ex, 400, err); return true; }
-                User updated = applyMemberFields(existing.draft(), b);
-                repo.saveUser(updated, b.getOrDefault("password", "").trim());
-                sendJson(ex, 200, GymsyncCodec.obj("member", responses.memberDetail(updated, LocalDate.now())));
-                return true;
-            }
-            if ("DELETE".equals(method)) {
-                if (!requireAdmin(ex, isAdmin)) return true;
-                repo.deleteUser(id);
-                sendJson(ex, 200, GymsyncCodec.obj("deleted", true));
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean handleWalkInRoutes(HttpExchange ex, String method, String path, boolean isAdmin) throws IOException {
-        if ("/api/walkins".equals(path)) {
-            if ("GET".equals(method)) {
-                LocalDate today = LocalDate.now();
-                List<GymsyncCodec.RawJson> items = new ArrayList<>();
-                int todayCount = 0;
-                int insideCount = 0;
-                double todayRevenue = 0.0;
-                double totalRevenue = 0.0;
-                for (WalkInVisit w : repo.getWalkIns()) {
-                    items.add(responses.walkIn(w));
-                    totalRevenue += w.feePaid;
-                    if (today.equals(w.visitDate)) {
-                        todayCount++;
-                        todayRevenue += w.feePaid;
-                    }
-                    if (w.isCheckedIn()) insideCount++;
-                }
-                sendJson(ex, 200, GymsyncCodec.obj(
-                        "walkIns", GymsyncCodec.arr(items),
-                        "todayCount", todayCount,
-                        "insideCount", insideCount,
-                        "todayRevenue", Math.round(todayRevenue * 100.0) / 100.0,
-                        "totalRevenue", Math.round(totalRevenue * 100.0) / 100.0
-                ));
-                return true;
-            }
-            if ("POST".equals(method)) {
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                String fullName = b.getOrDefault("fullName", "").trim();
-                if (fullName.isEmpty()) {
-                    sendError(ex, 400, "Guest full name is required.");
-                    return true;
-                }
-                if (fullName.length() > 120) {
-                    sendError(ex, 400, "Guest full name must be 120 characters or fewer.");
-                    return true;
-                }
-                String contactNo = b.getOrDefault("contactNo", "").trim();
-                if (!contactNo.isEmpty() && (!isValidPhone(contactNo) || contactNo.length() > 25)) {
-                    sendError(ex, 400, "Contact No. must be a valid phone number (7-15 digits).");
-                    return true;
-                }
-                String rateType = RateTier.normalize(b.getOrDefault("discountType", "Regular"));
-                if (rateType == null) {
-                    sendError(ex, 400, "Rate type must be Regular, Student, Senior, or PWD.");
-                    return true;
-                }
-                String discountIdNo = b.getOrDefault("discountIdNo", "").trim();
-                if (RateTier.forRecord(rateType).needsId() && discountIdNo.isEmpty()) {
-                    sendError(ex, 400, "ID number is required for " + rateType + " rate.");
-                    return true;
-                }
-                if (discountIdNo.length() > 60) {
-                    sendError(ex, 400, "ID number must be 60 characters or fewer.");
-                    return true;
-                }
-                String notes = b.getOrDefault("notes", "").trim();
-                if (notes.length() > 255) {
-                    sendError(ex, 400, "Notes must be 255 characters or fewer.");
-                    return true;
-                }
-                String feeRaw = b.getOrDefault("feePaid", "").trim();
-                double defaultFee = RateTier.forRecord(rateType).walkIn;
-                double feePaid;
-                try {
-                    feePaid = feeRaw.isEmpty() ? defaultFee : Double.parseDouble(feeRaw);
-                    if (Double.isNaN(feePaid) || Double.isInfinite(feePaid) || feePaid < 0 || feePaid > 100000) {
-                        throw new IllegalArgumentException();
-                    }
-                } catch (Exception badFee) {
-                    sendError(ex, 400, "Day pass fee must be a valid number between 0 and 100000.");
-                    return true;
-                }
-                WalkInVisit created = repo.addWalkIn(fullName, contactNo, rateType, discountIdNo, feePaid, notes);
-                sendJson(ex, 201, GymsyncCodec.obj("walkIn", responses.walkIn(created)));
-                return true;
-            }
-            return false;
-        }
-
-        if (path.startsWith("/api/walkins/")) {
-            String rest = path.substring("/api/walkins/".length());
-            if (rest.endsWith("/checkout") && "POST".equals(method)) {
-                int id = parsePositiveInt(rest.substring(0, rest.length() - "/checkout".length()), "walk-in ID");
-                WalkInVisit target = repo.getWalkInById(id);
-                if (target == null) { sendError(ex, 404, "Walk-in guest not found."); return true; }
-                if (!target.isCheckedIn()) {
-                    sendError(ex, 400, "Walk-in guest was already checked out at " + target.timeOut + ".");
-                    return true;
-                }
-                repo.checkOutWalkIn(id);
-                sendJson(ex, 200, GymsyncCodec.obj("walkIn", responses.walkIn(target)));
-                return true;
-            }
-            if (rest.endsWith("/upgrade") && "POST".equals(method)) {
-                int id = parsePositiveInt(rest.substring(0, rest.length() - "/upgrade".length()), "walk-in ID");
-                WalkInVisit target = repo.getWalkInById(id);
-                if (target == null) { sendError(ex, 404, "Walk-in guest not found."); return true; }
-                if (target.isUpgraded()) {
-                    sendError(ex, 400, "Walk-in guest has already been upgraded to a monthly member.");
-                    return true;
-                }
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                int userId = parsePositiveInt(b.getOrDefault("userId", ""), "member ID");
-                if (findMember(userId) == null) { sendError(ex, 404, "Member not found."); return true; }
-                repo.markWalkInUpgraded(id, userId);
-                sendJson(ex, 200, GymsyncCodec.obj("walkIn", responses.walkIn(target)));
-                return true;
-            }
-            int id = parsePositiveInt(rest, "walk-in ID");
-            WalkInVisit existing = repo.getWalkInById(id);
-            if (existing == null) { sendError(ex, 404, "Walk-in guest not found."); return true; }
-            if ("DELETE".equals(method)) {
-                if (!requireAdmin(ex, isAdmin)) return true;
-                repo.deleteWalkIn(id);
-                sendJson(ex, 200, GymsyncCodec.obj("deleted", true));
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean handleCheckInRoutes(HttpExchange ex, String method, String path) throws IOException {
-        if ("/api/checkins".equals(path)) {
-            if ("GET".equals(method)) {
-                LocalDate today = LocalDate.now();
-                int nowMin = LocalTime.now().getHour() * 60 + LocalTime.now().getMinute();
-                List<GymsyncCodec.RawJson> checkInArr = new ArrayList<>();
-                int activeFloorCount = 0;
-                int todayMemberCheckIns = 0;
-                int completedTodayCount = 0;
-                List<GymsyncCodec.RawJson> activeResArr = new ArrayList<>();
-                List<StationReservation> floorResList = new ArrayList<>();
-                for (MemberCheckIn ci : repo.getMemberCheckIns()) {
-                    checkInArr.add(responses.checkIn(ci));
-                    if (today.equals(ci.visitDate)) {
-                        todayMemberCheckIns++;
-                        if (ci.isCheckedIn()) {
-                            activeFloorCount++;
-                            for (StationReservation sr : ci.reservations) {
-                                activeResArr.add(responses.stationReservation(sr));
-                                floorResList.add(sr);
-                            }
-                        } else {
-                            completedTodayCount++;
-                        }
-                    }
-                }
-                sendJson(ex, 200, GymsyncCodec.obj(
-                        "checkIns", GymsyncCodec.arr(checkInArr),
-                        "activeFloorCount", activeFloorCount,
-                        "todayMemberCheckIns", todayMemberCheckIns,
-                        "completedTodayCount", completedTodayCount,
-                        "activeReservations", GymsyncCodec.arr(activeResArr),
-                        "stationOccupancy", GymsyncCodec.arr(responses.buildStationOccupancyList(floorResList, nowMin))
-                ));
-                return true;
-            }
-            if ("POST".equals(method)) {
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                User target = resolveMemberFromInput(b.getOrDefault("userId", ""), b.getOrDefault("query", ""));
-                if (target == null) {
-                    sendError(ex, 404, "No matching member found for Pass #ID or name.");
-                    return true;
-                }
-                String rawSplitDay = b.getOrDefault("splitDay", "").trim();
-                String preferredDay = null;
-                if (!rawSplitDay.isEmpty() && !"Auto".equalsIgnoreCase(rawSplitDay)) {
-                    preferredDay = normalizeDayOfWeek(rawSplitDay);
-                    if (preferredDay == null) {
-                        sendError(ex, 400, "splitDay must be Auto or a valid weekday (Monday through Sunday).");
-                        return true;
-                    }
-                }
-                var result = repo.checkIn(target.userId, preferredDay);
-                sendJson(ex, result.alreadyCheckedIn() ? 200 : 201, GymsyncCodec.obj(
-                        "checkIn", responses.checkIn(result.visit()), "alreadyCheckedIn", result.alreadyCheckedIn()));
-                return true;
-            }
-            return false;
-        }
-
-        if (path.startsWith("/api/checkins/") && path.endsWith("/checkout") && "POST".equals(method)) {
-            String rawId = path.substring("/api/checkins/".length(), path.length() - "/checkout".length());
-            int id = parsePositiveInt(rawId, "check-in ID");
-            MemberCheckIn existing = repo.getMemberCheckInById(id);
-            if (existing == null) { sendError(ex, 404, "Member check-in not found."); return true; }
-            if (!existing.isCheckedIn()) {
-                sendError(ex, 400, "Member check-in was already checked out at " + existing.timeOut + ".");
-                return true;
-            }
-            repo.checkOutMember(id);
-            sendJson(ex, 200, GymsyncCodec.obj("checkIn", responses.checkIn(existing)));
-            return true;
-        }
-        return false;
-    }
-
-    private boolean handleAlertRoutes(HttpExchange ex, String method, String path) throws IOException {
-        if (!"GET".equals(method) || !"/api/alerts".equals(path)) {
-            return false;
-        }
-        LocalDate today = LocalDate.now();
-        List<GymsyncCodec.RawJson> items = new ArrayList<>();
-        for (var alert : MembershipAlert.from(repo, today)) {
-            var m = alert.member();
-            items.add(GymsyncCodec.obj(
-                    "userId", m.userId,
-                    "fullName", m.getFullName(),
-                    "contactNo", m.contactNo,
-                    "emergencyContact", Objects.toString(m.emergencyContactName, "N/A")
-                            + " (" + Objects.toString(m.emergencyContactNo, "N/A") + ")",
-                    "endDate", alert.endDate(),
-                    "alertStatus", alert.status(),
-                    "timeline", alert.timeline()
-            ));
-        }
-        sendJson(ex, 200, GymsyncCodec.obj("alerts", GymsyncCodec.arr(items)));
-        return true;
-    }
-
-    private boolean handleStaffRoutes(HttpExchange ex, String method, String path,
-                                      User sessionUser, boolean isAdmin) throws IOException {
-        if ("/api/staff".equals(path)) {
-            if (!requireAdmin(ex, isAdmin)) return true;
-            if ("GET".equals(method)) {
-                List<GymsyncCodec.RawJson> items = new ArrayList<>();
-                for (User u : repo.getAllUsers()) {
-                    if ("Member".equalsIgnoreCase(u.role)) continue;
-                    items.add(responses.user(u));
-                }
-                sendJson(ex, 200, GymsyncCodec.obj("users", GymsyncCodec.arr(items)));
-                return true;
-            }
-            if ("POST".equals(method)) {
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                String err = validateOperator(b, true, 0);
-                if (err != null) { sendError(ex, 400, err); return true; }
-                User u = applyOperatorFields(new User(), b);
-                u.dateRegistered = LocalDate.now();
-                repo.saveUser(u, b.getOrDefault("password", "").trim());
-                sendJson(ex, 201, GymsyncCodec.obj("user", responses.user(u)));
-                return true;
-            }
-            return false;
-        }
-
-        if (path.startsWith("/api/staff/")) {
-            if (!requireAdmin(ex, isAdmin)) return true;
-            int id = parsePositiveInt(path.substring("/api/staff/".length()), "user ID");
-            User target = findUser(id);
-            if (target == null || "Member".equalsIgnoreCase(target.role)) {
-                sendError(ex, 404, "Operator account not found.");
-                return true;
-            }
-            if ("PUT".equals(method)) {
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                String err = validateOperator(b, false, id);
-                if (err != null) { sendError(ex, 400, err); return true; }
-                String nextRole = normalizeOperatorRole(b.getOrDefault("role", target.role));
-                if ("Admin".equalsIgnoreCase(target.role) && !"Admin".equalsIgnoreCase(nextRole) && countAdmins() <= 1) {
-                    sendError(ex, 400, "Cannot demote the last Admin account.");
-                    return true;
-                }
-                User updated = applyOperatorFields(target.draft(), b);
-                String newPass = b.getOrDefault("password", "").trim();
-                repo.saveUser(updated, newPass);
-                if (!newPass.isEmpty()) {
-                    String callerToken = extractSessionToken(ex);
-                    activeSessions.entrySet().removeIf(entry ->
-                            entry.getValue().userId == id && !entry.getKey().equals(callerToken));
-                }
-                sendJson(ex, 200, GymsyncCodec.obj("user", responses.user(updated)));
-                return true;
-            }
-            if ("DELETE".equals(method)) {
-                if (id == sessionUser.userId) {
-                    sendError(ex, 400, "Cannot delete your own active Admin account.");
-                    return true;
-                }
-                if ("Admin".equalsIgnoreCase(target.role) && countAdmins() <= 1) {
-                    sendError(ex, 400, "Cannot delete the last Admin account.");
-                    return true;
-                }
-                repo.deleteUser(id);
-                activeSessions.entrySet().removeIf(entry -> entry.getValue().userId == id);
-                sendJson(ex, 200, GymsyncCodec.obj("deleted", true));
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean handleExerciseRoutes(HttpExchange ex, String method, String path, boolean isAdmin) throws IOException {
-        if ("/api/exercises".equals(path)) {
-            if ("GET".equals(method)) {
-                List<GymsyncCodec.RawJson> items = new ArrayList<>();
-                for (Exercise x : repo.getAllExercises()) items.add(responses.exercise(x));
-                sendJson(ex, 200, GymsyncCodec.obj("exercises", GymsyncCodec.arr(items)));
-                return true;
-            }
-            if ("POST".equals(method)) {
-                if (!requireAdmin(ex, isAdmin)) return true;
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                Exercise x = new Exercise();
-                String err = validateAndApplyExercise(x, b, 0, true);
-                if (err != null) { sendError(ex, 400, err); return true; }
-                repo.saveExercise(x);
-                sendJson(ex, 201, GymsyncCodec.obj("exercise", responses.exercise(x)));
-                return true;
-            }
-            return false;
-        }
-
-        if (path.startsWith("/api/exercises/")) {
-            if (!requireAdmin(ex, isAdmin)) return true;
-            int id = parsePositiveInt(path.substring("/api/exercises/".length()), "exercise ID");
-            if ("PUT".equals(method)) {
-                Exercise existing = repo.getAllExercises().stream().filter(i -> i.exerciseId == id).findFirst().orElse(null);
-                if (existing == null) { sendError(ex, 404, "Exercise not found."); return true; }
-                Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-                Exercise updated = existing.draft();
-                String err = validateAndApplyExercise(updated, b, id, false);
-                if (err != null) { sendError(ex, 400, err); return true; }
-                repo.saveExercise(updated);
-                sendJson(ex, 200, GymsyncCodec.obj("exercise", responses.exercise(updated)));
-                return true;
-            }
-            if ("DELETE".equals(method)) {
-                if (repo.getExerciseById(id) == null) {
-                    sendError(ex, 404, "Exercise not found.");
-                    return true;
-                }
-                if (repo.isExerciseUsedInPlans(id)) {
-                    sendError(ex, 400, "Cannot delete exercise because it is used in one or more workout plans.");
-                    return true;
-                }
-                repo.deleteExercise(id);
-                sendJson(ex, 200, GymsyncCodec.obj("deleted", true));
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean handleWorkoutPlanRoutes(HttpExchange ex, String method, String path, String query) throws IOException {
-        if ("GET".equals(method) && "/api/workout-plans".equals(path)) {
-            String rawUid = extractQueryParam(query, "userId");
-            List<WorkoutPlan> plans = rawUid.isEmpty()
-                    ? repo.getAllWorkoutPlans()
-                    : repo.getWorkoutPlansByUser(parsePositiveInt(rawUid, "userId"));
-            List<GymsyncCodec.RawJson> items = new ArrayList<>();
-            for (WorkoutPlan wp : plans) {
-                items.add(responses.workoutPlan(wp));
-            }
-            sendJson(ex, 200, GymsyncCodec.obj("plans", GymsyncCodec.arr(items)));
-            return true;
-        }
-
-        if ("POST".equals(method) && "/api/workout-plans".equals(path)) {
-            Map<String, Object> body = GymsyncCodec.parseJsonObject(readBody(ex));
-            int userId = parsePositiveInt(GymsyncCodec.jsonAsString(body.get("userId")), "member ID");
-            if (findMember(userId) == null) {
-                sendError(ex, 404, "Member not found.");
-                return true;
-            }
-            String goal = GymsyncCodec.jsonAsString(body.get("goal")).trim();
-            if (goal.isEmpty()) {
-                sendError(ex, 400, "Custom routine title (goal) is required.");
-                return true;
-            }
-            if (goal.length() > 120) {
-                sendError(ex, 400, "Routine title must be 120 characters or fewer.");
-                return true;
-            }
-            Object rawExercises = body.get("exercises");
-            if (!(rawExercises instanceof List)) {
-                sendError(ex, 400, "exercises must be a non-empty array.");
-                return true;
-            }
-            List<?> rawList = (List<?>) rawExercises;
-            if (rawList.isEmpty() || rawList.size() > 40) {
-                sendError(ex, 400, "Custom workout plan must include between 1 and 40 exercises.");
-                return true;
-            }
-
-            Map<Integer, Exercise> exerciseById = new HashMap<>();
-            for (Exercise item : repo.getAllExercises()) {
-                exerciseById.put(item.exerciseId, item);
-            }
-
-            WorkoutPlan custom = new WorkoutPlan();
-            custom.userId = userId;
-            custom.planType = "custom";
-            custom.goal = goal;
-            custom.dateCreated = LocalDate.now();
-
-            for (int idx = 0; idx < rawList.size(); idx++) {
-                Object entry = rawList.get(idx);
-                if (!(entry instanceof Map)) {
-                    sendError(ex, 400, "Exercise item #" + (idx + 1) + " must be an object.");
-                    return true;
-                }
-                @SuppressWarnings("unchecked")
-                Map<String, Object> itemMap = (Map<String, Object>) entry;
-                int exerciseId = parsePositiveInt(GymsyncCodec.jsonAsString(itemMap.get("exerciseId")), "exerciseId");
-                Exercise matched = exerciseById.get(exerciseId);
-                if (matched == null) {
-                    sendError(ex, 400, "Exercise #" + exerciseId + " was not found in the library.");
-                    return true;
-                }
-                String day = normalizeDayOfWeek(GymsyncCodec.jsonAsString(itemMap.get("dayOfWeek")));
-                if (day == null) {
-                    sendError(ex, 400, "dayOfWeek must be a valid weekday (Monday through Sunday).");
-                    return true;
-                }
-                int sets = parsePositiveInt(GymsyncCodec.jsonAsString(itemMap.get("sets")), "sets");
-                if (sets < 1 || sets > 20) {
-                    sendError(ex, 400, "sets must be between 1 and 20.");
-                    return true;
-                }
-                String reps = GymsyncCodec.jsonAsString(itemMap.get("reps")).trim();
-                if (reps.isEmpty() || reps.length() > 25) {
-                    sendError(ex, 400, "reps is required and must be 25 characters or fewer.");
-                    return true;
-                }
-
-                WorkoutPlanExercise wpe = new WorkoutPlanExercise();
-                wpe.exerciseId = matched.exerciseId;
-                wpe.exerciseName = matched.name;
-                wpe.muscleGroup = matched.muscleGroup;
-                wpe.equipment = matched.equipment;
-                wpe.dayOfWeek = day;
-                wpe.sets = sets;
-                wpe.reps = reps;
-                custom.exercises.add(wpe);
-            }
-
-            repo.saveWorkoutPlan(custom);
-            sendJson(ex, 201, GymsyncCodec.obj("plan", responses.workoutPlan(custom)));
-            return true;
-        }
-
-        if ("POST".equals(method) && "/api/workout-plans/generate".equals(path)) {
-            Map<String, String> b = GymsyncCodec.parseFlatJson(readBody(ex));
-            int userId = parsePositiveInt(b.getOrDefault("userId", ""), "member ID");
-            if (findMember(userId) == null) {
-                sendError(ex, 404, "Member not found.");
-                return true;
-            }
-            String goal = b.getOrDefault("goal", "General Fitness").trim();
-            String level = normalizeFitnessLevel(b.getOrDefault("fitnessLevel", "Beginner"));
-            if (level == null) {
-                sendError(ex, 400, "Fitness level must be Beginner, Intermediate, or Advanced.");
-                return true;
-            }
-            int days = parsePositiveInt(b.getOrDefault("daysPerWeek", "3"), "daysPerWeek");
-            if (days < 2 || days > 5) {
-                sendError(ex, 400, "daysPerWeek must be between 2 and 5.");
-                return true;
-            }
-            String equip = b.getOrDefault("equipmentPref", "Full Gym");
-            boolean includeMachines = !"false".equalsIgnoreCase(b.getOrDefault("includeMachines", "true"));
-            WorkoutPlan plan = WorkoutPlanner.generateRuleBasedPlan(
-                    userId, goal, level, days, equip, includeMachines, repo.getAllExercises());
-            repo.saveWorkoutPlan(plan);
-            sendJson(ex, 201, GymsyncCodec.obj("plan", responses.workoutPlan(plan)));
-            return true;
-        }
-
-        if (path.startsWith("/api/workout-plans/") && "DELETE".equals(method)) {
-            int id = parsePositiveInt(path.substring("/api/workout-plans/".length()), "workout plan ID");
-            boolean exists = repo.getAllWorkoutPlans().stream().anyMatch(wp -> wp.workoutPlanId == id);
-            if (!exists) {
-                sendError(ex, 404, "Workout plan not found.");
-                return true;
-            }
-            repo.deleteWorkoutPlan(id);
-            sendJson(ex, 200, GymsyncCodec.obj("deleted", true));
-            return true;
-        }
-        return false;
-    }
-
-    private boolean handleReportRoutes(HttpExchange ex, String method, String path, boolean isAdmin) throws IOException {
-        if ("GET".equals(method) && "/api/reports".equals(path)) {
-            sendJson(ex, 200, Reports.summary(repo));
-            return true;
-        }
-
-        if ("GET".equals(method) && "/api/reports/csv".equals(path)) {
-            if (!requireAdmin(ex, isAdmin)) return true;
-            String csv = Reports.csv(repo);
-            byte[] bytes = csv.getBytes(StandardCharsets.UTF_8);
-            applySecurityHeaders(ex, true);
-            ex.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
-            ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"gymsync_reports_" + LocalDate.now() + ".csv\"");
-            ex.sendResponseHeaders(200, bytes.length);
-            try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
-            return true;
-        }
-        return false;
+        HttpJson.sendJson(ex, 200, GymsyncCodec.obj("ok", true));
     }
 
     private void handleStatic(HttpExchange ex) throws IOException {
         String reqPath = ex.getRequestURI().getPath();
         if (reqPath == null || "/".equals(reqPath) || reqPath.isEmpty()) reqPath = "/index.html";
         if (reqPath.contains("..")) {
-            sendError(ex, 400, "Invalid path.");
+            HttpJson.sendError(ex, 400, "Invalid path.");
             return;
         }
         if (!reqPath.startsWith("/")) reqPath = "/" + reqPath;
@@ -1101,14 +478,14 @@ public final class GymsyncServer {
 
         if (bytes == null) {
             byte[] msg = "Frontend not built. Run: npm --prefix frontend run build".getBytes(StandardCharsets.UTF_8);
-            applySecurityHeaders(ex, false);
+            HttpJson.applySecurityHeaders(ex, false);
             ex.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
             ex.sendResponseHeaders(404, msg.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(msg); }
             return;
         }
 
-        applySecurityHeaders(ex, false);
+        HttpJson.applySecurityHeaders(ex, false);
         ex.getResponseHeaders().set("Content-Type", guessMime(resolvedName));
         if ("HEAD".equalsIgnoreCase(ex.getRequestMethod())) {
             ex.sendResponseHeaders(200, -1);
@@ -1141,7 +518,7 @@ public final class GymsyncServer {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private static String extractSessionToken(HttpExchange ex) {
+    static String extractSessionToken(HttpExchange ex) {
         String auth = ex.getRequestHeaders().getFirst("Authorization");
         if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)) {
             String bearer = auth.substring(7).trim();
@@ -1190,16 +567,6 @@ public final class GymsyncServer {
         }
     }
 
-    private static void applySecurityHeaders(HttpExchange ex, boolean isApi) {
-        var headers = ex.getResponseHeaders();
-        headers.set("X-Content-Type-Options", "nosniff");
-        headers.set("X-Frame-Options", "DENY");
-        headers.set("Referrer-Policy", "no-referrer");
-        if (isApi) {
-            headers.set("Cache-Control", "no-store");
-        }
-    }
-
     private User resolveSessionUser(HttpExchange ex) {
         String token = extractSessionToken(ex);
         if (token == null) return null;
@@ -1212,7 +579,7 @@ public final class GymsyncServer {
             activeSessions.remove(token);
             return null;
         }
-        User u = findUser(rec.userId);
+        User u = repo.findUser(rec.userId);
         if (u == null || (!"Admin".equalsIgnoreCase(u.role) && !"Staff".equalsIgnoreCase(u.role))) {
             activeSessions.remove(token);
             return null;
@@ -1231,319 +598,4 @@ public final class GymsyncServer {
                 SESSION_COOKIE_NAME + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
     }
 
-    private User findUser(int id) {
-        return repo.getAllUsers().stream().filter(u -> u.userId == id).findFirst().orElse(null);
-    }
-
-    private User findMember(int id) {
-        User u = findUser(id);
-        return (u != null && "Member".equalsIgnoreCase(u.role)) ? u : null;
-    }
-
-    private User resolveMemberFromInput(String rawUserId, String rawQuery) {
-        String idTrim = rawUserId != null ? rawUserId.trim() : "";
-        if (!idTrim.isEmpty()) {
-            return findMember(parsePositiveInt(idTrim, "member ID"));
-        }
-        String q = rawQuery != null ? rawQuery.trim() : "";
-        if (q.isEmpty()) return null;
-        String clean = q.startsWith("#") ? q.substring(1).trim() : (q.startsWith("@") ? q.substring(1).trim() : q);
-        if (clean.matches("\\d+")) {
-            User byId = findMember(Integer.parseInt(clean));
-            if (byId != null) return byId;
-        }
-        String lower = clean.toLowerCase(Locale.ROOT);
-        List<User> matches = new ArrayList<>();
-        for (User m : repo.getMembers()) {
-            if (m.username != null && m.username.equalsIgnoreCase(lower)) return m;
-            if (m.getFullName().equalsIgnoreCase(lower)) return m;
-            if (m.getFullName().toLowerCase(Locale.ROOT).contains(lower)
-                    || (m.username != null && m.username.toLowerCase(Locale.ROOT).contains(lower))) {
-                matches.add(m);
-            }
-        }
-        if (matches.size() == 1) return matches.get(0);
-        if (matches.size() > 1) {
-            List<String> preview = new ArrayList<>();
-            for (int i = 0; i < Math.min(4, matches.size()); i++) {
-                User m = matches.get(i);
-                preview.add(String.format(Locale.ROOT, "#%04d %s", m.userId, m.getFullName()));
-            }
-            String extra = matches.size() > 4 ? " (+" + (matches.size() - 4) + " more)" : "";
-            throw new IllegalArgumentException(
-                    "Multiple members match '" + clean + "': " + String.join(", ", preview) + extra
-                            + ". Enter Pass #ID or full name.");
-        }
-        return null;
-    }
-
-    private static int parsePositiveInt(String raw, String fieldLabel) {
-        try {
-            int v = Integer.parseInt(raw == null ? "" : raw.trim());
-            if (v <= 0) throw new IllegalArgumentException(fieldLabel + " must be a positive integer.");
-            return v;
-        } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException("Invalid " + fieldLabel + ".");
-        }
-    }
-
-    private static String extractQueryParam(String query, String key) {
-        if (query == null || query.isEmpty()) return "";
-        for (String pair : query.split("&")) {
-            int eq = pair.indexOf('=');
-            if (eq > 0 && pair.substring(0, eq).equals(key)) {
-                return java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
-            }
-        }
-        return "";
-    }
-
-    private static String normalizeDayOfWeek(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return null;
-        String val = raw.trim();
-        for (String day : new String[]{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}) {
-            if (day.equalsIgnoreCase(val)) return day;
-        }
-        return null;
-    }
-
-    private static final int MAX_BODY_BYTES = 1024 * 1024;
-    private static final String[] VALID_MUSCLE_GROUPS = {
-            "Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Full Body"
-    };
-    private static final String[] VALID_DIFFICULTIES = {
-            "Beginner", "Intermediate", "Advanced"
-    };
-    private static final String[] VALID_GENDERS = {
-            "Male", "Female", "Other", "Prefer not to say"
-    };
-    private static final String[] VALID_GOALS = {
-            "Bulk", "Cutting", "General Fitness", "Strength Foundation", "Muscle Gain", "Weight Loss"
-    };
-
-    private static String normalizeFitnessLevel(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return "Beginner";
-        return normalizeFromList(raw, VALID_DIFFICULTIES);
-    }
-
-    private static String normalizeFromList(String raw, String[] allowed) {
-        if (raw == null) return null;
-        String val = raw.trim();
-        for (String item : allowed) {
-            if (item.equalsIgnoreCase(val)) return item;
-        }
-        return null;
-    }
-
-    private static boolean isValidUsername(String username) {
-        if (username == null || username.length() < 3 || username.length() > 50) return false;
-        for (int i = 0; i < username.length(); i++) {
-            char c = username.charAt(i);
-            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-                    || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
-            if (!ok) return false;
-        }
-        return true;
-    }
-
-    private static boolean isValidPhone(String phone) {
-        if (phone == null || phone.isEmpty() || phone.length() > 25) return false;
-        int digits = 0;
-        for (int i = 0; i < phone.length(); i++) {
-            char c = phone.charAt(i);
-            if (c >= '0' && c <= '9') {
-                digits++;
-            } else if (c != '+' && c != '-' && c != '(' && c != ')' && c != ' ') {
-                return false;
-            }
-        }
-        return digits >= 7 && digits <= 15;
-    }
-
-    private String validateAndApplyExercise(Exercise target, Map<String, String> b, int excludeId, boolean isNew) {
-        String name = b.getOrDefault("name", "").trim();
-        String desc = b.getOrDefault("description", "").trim();
-        String equip = b.getOrDefault("equipment", isNew ? "Bodyweight" : (target.equipment != null ? target.equipment : "")).trim();
-        String rawGroup = b.getOrDefault("muscleGroup", isNew ? "Chest" : target.muscleGroup);
-        String rawDiff = b.getOrDefault("difficulty", isNew ? "Beginner" : target.difficulty);
-        if (name.isEmpty() || desc.isEmpty()) return "Name and instructions are required.";
-        if (name.length() > 100) return "Exercise name must be 100 characters or fewer.";
-        if (equip.isEmpty() || equip.length() > 80) return "Equipment is required and must be 80 characters or fewer.";
-        String group = normalizeFromList(rawGroup, VALID_MUSCLE_GROUPS);
-        if (group == null) return "Muscle group must be one of: Chest, Back, Legs, Shoulders, Arms, Core, Full Body.";
-        String diff = normalizeFromList(rawDiff, VALID_DIFFICULTIES);
-        if (diff == null) return "Difficulty must be Beginner, Intermediate, or Advanced.";
-        if (repo.exerciseNameExists(name, excludeId)) {
-            return isNew ? "Exercise already exists." : "Exercise name already exists.";
-        }
-        target.name = name;
-        target.muscleGroup = group;
-        target.difficulty = diff;
-        target.equipment = equip;
-        target.description = desc;
-        return null;
-    }
-
-    private String validateAccountCore(Map<String, String> b, boolean isNew, int excludeId) {
-        String un = b.getOrDefault("username", "").trim();
-        String pw = b.getOrDefault("password", "").trim();
-        String fn = b.getOrDefault("firstName", "").trim();
-        String ln = b.getOrDefault("lastName", "").trim();
-        String ct = b.getOrDefault("contactNo", "").trim();
-        if (un.isEmpty() || fn.isEmpty() || ln.isEmpty() || ct.isEmpty() || "09".equals(ct)) {
-            return "Username, First Name, Last Name, and a valid Contact No. are required.";
-        }
-        if (!isValidUsername(un)) {
-            return "Username must be 3-50 characters using letters, numbers, '_', '.', or '-'.";
-        }
-        if (fn.length() > 60 || ln.length() > 60) {
-            return "First and Last Name must be 60 characters or fewer.";
-        }
-        if (!isValidPhone(ct)) {
-            return "Contact No. must be a valid phone number (7-15 digits).";
-        }
-        if ((isNew || !pw.isEmpty()) && pw.length() < 4) {
-            return "Password must be at least 4 characters.";
-        }
-        if (repo.usernameExists(un, excludeId)) {
-            return "Username '" + un + "' is already taken.";
-        }
-        return null;
-    }
-
-    private String validateMember(Map<String, String> b, boolean isNew, int excludeId) {
-        String coreErr = validateAccountCore(b, isNew, excludeId);
-        if (coreErr != null) return coreErr;
-        String emName = b.getOrDefault("emergencyContactName", "").trim();
-        String emPhone = b.getOrDefault("emergencyContactNo", "").trim();
-        String bd = b.getOrDefault("birthdate", "").trim();
-        String addr = b.getOrDefault("address", "").trim();
-        String rawGender = b.getOrDefault("gender", "Male").trim();
-        String level = normalizeFitnessLevel(b.getOrDefault("fitnessLevel", "Beginner"));
-        String rateType = RateTier.normalize(b.getOrDefault("discountType", "Regular"));
-        String discountIdNo = b.getOrDefault("discountIdNo", "").trim();
-        String goalRaw = b.getOrDefault("fitnessGoal", "Bulk").trim();
-        if (emName.isEmpty() || emPhone.isEmpty() || "09".equals(emPhone)) {
-            return "Emergency Contact Name and Phone No. are required.";
-        }
-        if (emName.length() > 100) return "Emergency Contact Name must be 100 characters or fewer.";
-        if (!isValidPhone(emPhone)) return "Emergency Contact No. must be a valid phone number (7-15 digits).";
-        if (addr.length() > 255) return "Address must be 255 characters or fewer.";
-        if (level == null) return "Fitness level must be Beginner, Intermediate, or Advanced.";
-        if (rateType == null) return "Rate type must be Regular, Student, Senior, or PWD.";
-        if (RateTier.forRecord(rateType).needsId() && discountIdNo.isEmpty()) {
-            return "ID number is required for " + rateType + " rate.";
-        }
-        if (discountIdNo.length() > 60) return "ID number must be 60 characters or fewer.";
-        if (!goalRaw.isEmpty() && normalizeFromList(goalRaw, VALID_GOALS) == null) {
-            return "Workout goal must be Bulk, Cutting, or General Fitness.";
-        }
-        if (!rawGender.isEmpty() && normalizeFromList(rawGender, VALID_GENDERS) == null) {
-            return "Gender must be Male, Female, Other, or Prefer not to say.";
-        }
-        if (!bd.isEmpty()) {
-            try {
-                LocalDate parsed = LocalDate.parse(bd);
-                LocalDate today = LocalDate.now();
-                if (parsed.isAfter(today) || parsed.isBefore(today.minusYears(120))) {
-                    return "Birthdate must be a valid past date within the last 120 years.";
-                }
-            } catch (DateTimeParseException ex) {
-                return "Birthdate must be in YYYY-MM-DD format.";
-            }
-        }
-        return null;
-    }
-
-    private User applyMemberFields(User u, Map<String, String> b) {
-        u.username = b.getOrDefault("username", "").trim();
-        u.role = "Member";
-        u.firstName = b.getOrDefault("firstName", "").trim();
-        u.lastName = b.getOrDefault("lastName", "").trim();
-        u.contactNo = b.getOrDefault("contactNo", "").trim();
-        String bd = b.getOrDefault("birthdate", "").trim();
-        u.birthdate = bd.isEmpty() ? null : LocalDate.parse(bd);
-        String gender = normalizeFromList(b.getOrDefault("gender", "Male"), VALID_GENDERS);
-        u.gender = gender != null ? gender : "Male";
-        u.address = b.getOrDefault("address", "").trim();
-        u.emergencyContactName = b.getOrDefault("emergencyContactName", "").trim();
-        u.emergencyContactNo = b.getOrDefault("emergencyContactNo", "").trim();
-        String level = normalizeFitnessLevel(b.getOrDefault("fitnessLevel", "Beginner"));
-        u.fitnessLevel = level != null ? level : "Beginner";
-        String rateType = RateTier.normalize(b.getOrDefault("discountType", "Regular"));
-        u.discountType = rateType != null ? rateType : "Regular";
-        u.discountIdNo = RateTier.forRecord(u.discountType).needsId()
-                ? b.getOrDefault("discountIdNo", "").trim()
-                : "";
-        String goalNorm = normalizeFromList(b.getOrDefault("fitnessGoal", "Bulk"), VALID_GOALS);
-        u.fitnessGoal = goalNorm != null ? goalNorm : "Bulk";
-        return u;
-    }
-
-    private long countAdmins() {
-        return repo.getAllUsers().stream()
-                .filter(u -> "Admin".equalsIgnoreCase(u.role))
-                .count();
-    }
-
-    private static String normalizeOperatorRole(String raw) {
-        String val = raw == null ? "" : raw.trim();
-        if ("Admin".equalsIgnoreCase(val)) return "Admin";
-        if ("Staff".equalsIgnoreCase(val)) return "Staff";
-        return null;
-    }
-
-    private String validateOperator(Map<String, String> b, boolean isNew, int excludeId) {
-        String coreErr = validateAccountCore(b, isNew, excludeId);
-        if (coreErr != null) return coreErr;
-        String password = b.getOrDefault("password", "").trim();
-        if ((isNew || !password.isEmpty()) && password.length() < 12) {
-            return "Operator passwords must be at least 12 characters.";
-        }
-        if (normalizeOperatorRole(b.getOrDefault("role", "Staff")) == null) {
-            return "Operator role must be Admin or Staff.";
-        }
-        return null;
-    }
-
-    private User applyOperatorFields(User u, Map<String, String> b) {
-        String normalizedRole = normalizeOperatorRole(b.getOrDefault("role", "Staff"));
-        u.username = b.getOrDefault("username", "").trim();
-        u.role = normalizedRole != null ? normalizedRole : "Staff";
-        u.firstName = b.getOrDefault("firstName", "").trim();
-        u.lastName = b.getOrDefault("lastName", "").trim();
-        u.contactNo = b.getOrDefault("contactNo", "").trim();
-        return u;
-    }
-
-    // JSON helpers
-    private static String readBody(HttpExchange ex) throws IOException {
-        try (InputStream is = ex.getRequestBody()) {
-            byte[] buf = is.readNBytes(MAX_BODY_BYTES + 1);
-            if (buf.length > MAX_BODY_BYTES) {
-                throw new IllegalArgumentException("Request body exceeds 1 MB limit.");
-            }
-            return new String(buf, StandardCharsets.UTF_8);
-        }
-    }
-
-    private static void sendError(HttpExchange ex, int status, String msg) throws IOException {
-        sendJson(ex, status, GymsyncCodec.obj("error", msg));
-    }
-
-    private static void sendJson(HttpExchange ex, int status, GymsyncCodec.RawJson payload) throws IOException {
-        sendJson(ex, status, payload != null ? payload.json : "{}");
-    }
-
-    private static void sendJson(HttpExchange ex, int status, String json) throws IOException {
-        applySecurityHeaders(ex, true);
-        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-        if (status == 204) {
-            ex.sendResponseHeaders(204, -1);
-            return;
-        }
-        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-        ex.sendResponseHeaders(status, bytes.length);
-        try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
-    }
 }

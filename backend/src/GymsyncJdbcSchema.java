@@ -125,63 +125,6 @@ final class GymsyncJdbcSchema {
         ensureColumn(conn, "StationReservation", "rotated INTEGER NOT NULL DEFAULT 0");
     }
 
-    static void bindUserInsert(PreparedStatement ps, User u) throws SQLException {
-        ps.setInt(1, u.userId);
-        ps.setString(2, u.username);
-        ps.setString(3, u.passwordHash);
-        ps.setString(4, u.role);
-        ps.setString(5, u.firstName);
-        ps.setString(6, u.lastName);
-        ps.setString(7, u.contactNo);
-        ps.setString(8, u.birthdate != null ? u.birthdate.toString() : null);
-        ps.setString(9, u.gender);
-        ps.setString(10, u.address);
-        ps.setString(11, u.emergencyContactName);
-        ps.setString(12, u.emergencyContactNo);
-        ps.setString(13, u.fitnessLevel);
-        ps.setString(14, u.discountType != null ? u.discountType : "Regular");
-        ps.setString(15, u.discountIdNo);
-        ps.setString(16, u.fitnessGoal != null ? u.fitnessGoal : "Bulk");
-        ps.setString(17, u.dateRegistered.toString());
-    }
-
-    static void initializeRoster(Connection conn, User admin,
-                                 List<Exercise> newExercises) throws SQLException {
-        boolean prevAutoCommit = conn.getAutoCommit();
-        conn.setAutoCommit(false);
-        try {
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO User (user_id, username, password_hash, role, first_name, last_name, " +
-                            "contact_no, birthdate, gender, address, emergency_contact_name, emergency_contact_no, " +
-                            "fitness_level, discount_type, discount_id_no, fitness_goal, date_registered) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
-                bindUserInsert(ps, admin);
-                ps.executeUpdate();
-            }
-            for (Exercise ex : newExercises) {
-                try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO Exercise (exercise_id, name, muscle_group, difficulty, equipment, description) VALUES (?,?,?,?,?,?)")) {
-                    ps.setInt(1, ex.exerciseId);
-                    ps.setString(2, ex.name);
-                    ps.setString(3, ex.muscleGroup);
-                    ps.setString(4, ex.difficulty);
-                    ps.setString(5, ex.equipment);
-                    ps.setString(6, ex.description);
-                    ps.executeUpdate();
-                }
-            }
-            conn.commit();
-        } catch (SQLException ex) {
-            try {
-                conn.rollback();
-            } catch (SQLException rollbackEx) {
-                ex.addSuppressed(rollbackEx);
-            }
-            throw ex;
-        } finally {
-            conn.setAutoCommit(prevAutoCommit);
-        }
-    }
-
     static LocalDate parseSqlDate(String raw, LocalDate fallback) {
         if (raw == null) return fallback;
         String trimmed = raw.trim();

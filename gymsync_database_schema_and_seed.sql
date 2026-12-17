@@ -1,4 +1,3 @@
--- ============================================================================
 -- GYMSYNC: Gym Membership and Workout Plan Management System
 -- Database Schema, Views, and Report Queries (MySQL 8.0+ Ready)
 -- Prepared for:
@@ -6,16 +5,13 @@
 --   Teston, Christian (Developer / JDBC & Business Logic)
 --   Barizo, MikeAndrew (QA Tester / Verification & Reporting)
 --   Texon, Broderick (UI/UX Designer / Java Swing Layouts)
--- ============================================================================
 
 CREATE DATABASE IF NOT EXISTS gymsync
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
 USE gymsync;
 
--- ============================================================================
--- 1. TABLE DEFINITIONS (5 Core Entities from Proposal Section 7)
--- ============================================================================
+-- 1. TABLE DEFINITIONS (8 tables)
 
 -- 1.1 User Entity
 -- Stores Admin, Staff, and Member accounts in a single unified table.
@@ -176,10 +172,8 @@ CREATE TABLE IF NOT EXISTS StationReservation (
         CHECK (end_minute >= start_minute)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================================
 -- 2. DYNAMIC STATUS VIEW (vw_member_status)
 -- Computes Active vs. Expired from the latest Membership.end_date
--- ============================================================================
 CREATE OR REPLACE VIEW vw_member_status AS
 SELECT
     u.user_id,
@@ -198,7 +192,7 @@ SELECT
     m.start_date    AS latest_start_date,
     m.end_date      AS latest_end_date,
     CASE
-        WHEN m.end_date IS NOT NULL AND m.end_date >= CURDATE() THEN 'Active'
+        WHEN m.end_date >= CURDATE() THEN 'Active'
         ELSE 'Expired'
     END AS computed_status,
     DATEDIFF(m.end_date, CURDATE()) AS days_remaining
@@ -213,9 +207,7 @@ LEFT JOIN Membership m
     )
 WHERE u.role = 'Member';
 
--- ============================================================================
 -- 3. STANDARD REPORT QUERIES (Proposal Section 4 & Section 6)
--- ============================================================================
 
 -- REPORT A: Active vs. Expired Members Summary
 -- SELECT computed_status, COUNT(*) AS member_count FROM vw_member_status GROUP BY computed_status;

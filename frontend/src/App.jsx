@@ -19,7 +19,6 @@ import {
   Users,
 } from 'lucide-react'
 import { Toaster } from '@/components/ui/sonner'
-import { TooltipProvider } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { BaseActionMenu, StudioSwitch } from '@/components/BaseControls'
@@ -62,7 +61,7 @@ export default function App() {
       return <div className="min-h-screen bg-background" />
     }
     return (
-      <TooltipProvider>
+      <>
         <Toaster position="bottom-right" theme={dark ? 'dark' : 'light'} />
         <LoginView
           dark={dark}
@@ -74,7 +73,7 @@ export default function App() {
             toast.success(`Signed in as ${authUser.fullName}`)
           }}
         />
-      </TooltipProvider>
+      </>
     )
   }
 
@@ -101,9 +100,13 @@ function Workspace({ user, setUser, health, dark, setDark }) {
   const [drawerId, setDrawerId] = useState(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
-  const [memberModalOpen, setMemberModalOpen] = useState(false)
-  const [editingMember, setEditingMember] = useState(null)
-  const [prefillMember, setPrefillMember] = useState(null)
+  const [memberForm, setMemberForm] = useState(null)
+  const newMember = () => setMemberForm({})
+  const closeForm = () => setMemberForm(null)
+  const inspectMember = (member) => {
+    setDrawerId(member.userId)
+    setDrawerOpen(true)
+  }
   const [memberToDelete, setMemberToDelete] = useState(null)
 
   const [data, setData] = useState({})
@@ -131,10 +134,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
         description: `1-month pass active through ${endDate}`,
         action: {
           label: 'Inspect Pass',
-          onClick: () => {
-            setDrawerId(member.userId)
-            setDrawerOpen(true)
-          },
+          onClick: () => inspectMember(member),
         },
       })
     } catch (error) {
@@ -196,7 +196,6 @@ function Workspace({ user, setUser, health, dark, setDark }) {
   const date = now.toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 
   return (
-    <TooltipProvider>
       <div className="workspace flex h-dvh flex-col bg-sidebar text-foreground md:flex-row"
         onKeyDown={event => {
           if (event.key === 'Escape' && menuOpen && !event.defaultPrevented) {
@@ -318,11 +317,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                 {
                   label: 'Register New Member',
                   icon: <UserPlus className="h-3.5 w-3.5" />,
-                  onClick: () => {
-                    setEditingMember(null)
-                    setPrefillMember(null)
-                    setMemberModalOpen(true)
-                  },
+                  onClick: newMember,
                 },
                 ...(isAdmin
                   ? [
@@ -369,11 +364,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                   }}>
                   <RefreshCw />
                 </Button>
-                <Button variant="outline" onClick={() => {
-                  setEditingMember(null)
-                  setPrefillMember(null)
-                  setMemberModalOpen(true)
-                }}>
+                <Button variant="outline" onClick={newMember}>
                   <Plus /> Add member
                 </Button>
                 <Button variant="outline" onClick={() => setActiveTab('walkins')}><UserCheck /> Walk-in</Button>
@@ -393,10 +384,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                 walkInStats={walkInStats}
                 checkInStats={checkInStats}
                 activeReservations={activeReservations}
-                onSelectMember={(m) => {
-                  setDrawerId(m.userId)
-                  setDrawerOpen(true)
-                }}
+                onSelectMember={inspectMember}
                 onRenewMember={renewMember}
                 onNavigate={setActiveTab}
               />
@@ -416,15 +404,8 @@ function Workspace({ user, setUser, health, dark, setDark }) {
             {activeTab === 'directory' && (
               <DirectoryView
                 members={members}
-                onSelectMember={(m) => {
-                  setDrawerId(m.userId)
-                  setDrawerOpen(true)
-                }}
-                onNewMember={() => {
-                  setEditingMember(null)
-                  setPrefillMember(null)
-                  setMemberModalOpen(true)
-                }}
+                onSelectMember={inspectMember}
+                onNewMember={newMember}
               />
             )}
 
@@ -443,8 +424,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                   const baseUser = (firstName + (lastName ? '_' + lastName[0] : ''))
                     .toLowerCase()
                     .replaceAll(/[^a-z0-9_]/g, '')
-                  setEditingMember(null)
-                  setPrefillMember({
+                  const prefillMember = {
                     username: baseUser,
                     firstName,
                     lastName,
@@ -452,8 +432,8 @@ function Workspace({ user, setUser, health, dark, setDark }) {
                     discountType: w.discountType || 'Regular',
                     discountIdNo: w.discountIdNo || '',
                     fromWalkInId: w.walkinId,
-                  })
-                  setMemberModalOpen(true)
+                  }
+                  setMemberForm({ prefillMember })
                 }}
               />
             )}
@@ -481,10 +461,7 @@ function Workspace({ user, setUser, health, dark, setDark }) {
           onOpenChange={setDrawerOpen}
           isAdmin={isAdmin}
           onRenew={renewMember}
-          onEdit={(m) => {
-            setEditingMember(m)
-            setMemberModalOpen(true)
-          }}
+          onEdit={(member) => setMemberForm({ member })}
           onDelete={(m) => setMemberToDelete(m)}
           onCheckInProgram={async (m) => {
             try {
@@ -525,37 +502,23 @@ function Workspace({ user, setUser, health, dark, setDark }) {
           dark={dark}
           onToggleDark={() => setDark(!dark)}
           onNavigate={setActiveTab}
-          onSelectMember={(m) => {
-            setDrawerId(m.userId)
-            setDrawerOpen(true)
-          }}
-          onNewMember={() => {
-            setEditingMember(null)
-            setPrefillMember(null)
-            setMemberModalOpen(true)
-          }}
+          onSelectMember={inspectMember}
+          onNewMember={newMember}
           onLogWalkIn={() => setActiveTab('walkins')}
         />
 
-        <MemberFormModal
-          rates={rates}
-          key={memberModalOpen}
-          open={memberModalOpen}
-          member={editingMember}
-          prefillMember={prefillMember}
-          onClose={() => {
-            setMemberModalOpen(false)
-            setEditingMember(null)
-            setPrefillMember(null)
-          }}
-          onSaved={(member) => {
-            setMemberModalOpen(false)
-            setEditingMember(null)
-            setPrefillMember(null)
-            void workspace.saved(member)
-          }}
-        />
+        {memberForm && (
+          <MemberFormModal
+            rates={rates}
+            member={memberForm.member}
+            prefillMember={memberForm.prefillMember}
+            onClose={closeForm}
+            onSaved={(member) => {
+              closeForm()
+              void workspace.saved(member)
+            }}
+          />
+        )}
       </div>
-    </TooltipProvider>
   )
 }
